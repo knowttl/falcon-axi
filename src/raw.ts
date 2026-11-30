@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { observeRate, authenticate } from "./auth.js";
+import type { Session } from "./auth.js";
 import { CliError, object, parseRawResponse } from "./core.js";
 import { credentialBinding, writeLogPath } from "./credentials.js";
 import type { Credential } from "./credentials.js";
@@ -233,7 +234,11 @@ function redactQueryPairs(query: string): string {
   return safe.toString();
 }
 
-function failure(response: Response, writing = false): CliError {
+function failure(
+  response: Response,
+  reconcileHelp?: readonly string[],
+  reconcileOnInternalError = false,
+): CliError {
   const { status } = response;
   const body = responseBody(response);
   const details = {
@@ -249,7 +254,7 @@ function failure(response: Response, writing = false): CliError {
       [],
       details,
     );
-  const [code, message, help]: [string, string, string[]] =
+  const [code, message, help]: [string, string, readonly string[]] =
     status === 401
       ? [
           "AUTH_FAILED",
@@ -270,26 +275,22 @@ function failure(response: Response, writing = false): CliError {
             ? [
                 "RATE_LIMITED",
                 "Falcon rate limited this API client",
-                [
-                  writing
-                    ? "Reconcile the target before retrying"
-                    : "Wait for the rate limit window to reset and retry",
+                reconcileHelp ?? [
+                  "Wait for the rate limit window to reset and retry",
                 ],
               ]
             : [502, 503, 504].includes(status)
               ? [
                   "UPSTREAM_UNAVAILABLE",
                   "Falcon is temporarily unavailable",
-                  [
-                    writing
-                      ? "Reconcile the target before retrying"
-                      : "Retry shortly",
-                  ],
+                  reconcileHelp ?? ["Retry shortly"],
                 ]
               : [
                   "UPSTREAM_ERROR",
                   "Falcon rejected or could not answer the request",
-                  [
+                  (status === 500 && reconcileOnInternalError
+                    ? reconcileHelp
+                    : undefined) ?? [
                     "Check the path, query and body against CrowdStrike's API reference",
                   ],
                 ];
@@ -319,8 +320,15 @@ export async function runGatedWrite(input: {
   signal: AbortSignal;
   refusal: readonly [string, string];
   pendingHelp: readonly string[];
+  reconcileSuggestion?: string;
   label?: string;
   send: (session: { base: string; token: string }) => Promise<Response>;
+  before?: (session: Session) => Promise<unknown>;
+  after?: (
+    session: Session,
+    response: Response,
+    before: unknown,
+  ) => Promise<{ fields: Record<string, unknown>; help: string[] }>;
 }): Promise<void> {
   const kind = input.label ?? "raw write";
   const {
@@ -416,6 +424,10 @@ export async function runGatedWrite(input: {
     ),
   );
   if (!input.executing) return;
+  const reconcileHelp = [
+    "Reconcile the target before retrying",
+    ...(input.reconcileSuggestion ? [input.reconcileSuggestion] : []),
+  ];
   const journal = openRetainedFile(writeLogPath());
   const run = randomUUID().replaceAll("-", "");
   const append = (record: Record<string, unknown>, sent = false): void => {
@@ -443,7 +455,7 @@ export async function runGatedWrite(input: {
         throw new CliError(
           "CONFIG_INSECURE",
           `the ${kind} was sent but its outcome could not be recorded`,
-          ["Reconcile the target before retrying"],
+          reconcileHelp,
           {
             ...(record.status === undefined
               ? {}
@@ -457,19 +469,17 @@ export async function runGatedWrite(input: {
     append({ phase: "intent", outcome: "not_sent" });
     let sent = false;
     let response: Response;
+    let session: Session;
+    let snapshot: unknown;
     try {
-      const session = await authenticate(
-        credential,
-        base,
-        allowUnknown,
-        signal,
-      );
+      session = await authenticate(credential, base, allowUnknown, signal);
       if (origin(session.base, allowUnknown) !== destination)
         throw new CliError(
           "REGION_MISMATCH",
           "authentication selected a different region than the preview",
           ["Repeat the preview with the correct --region"],
         );
+      if (input.before) snapshot = await input.before(session);
       sent = true;
       response = await input.send(session);
       observeRate(session, response);
@@ -483,12 +493,14 @@ export async function runGatedWrite(input: {
           ? new CliError(
               error.code,
               error.message,
-              ["Reconcile the target before retrying"],
+              reconcileHelp,
               error.details,
             )
-          : new CliError("UNKNOWN", `the ${kind} outcome is unknown`, [
-              "Reconcile the target before retrying",
-            ]);
+          : new CliError(
+              "UNKNOWN",
+              `the ${kind} outcome is unknown`,
+              reconcileHelp,
+            );
       throw error;
     }
     append(
@@ -499,12 +511,21 @@ export async function runGatedWrite(input: {
       throw new CliError(
         "UPSTREAM_ERROR",
         `the ${kind} was sent but the response is binary`,
-        ["Reconcile the target before retrying"],
+        reconcileHelp,
         { status: response.status },
       );
     if (response.status < 200 || response.status >= 300)
-      throw failure(response, true);
-    process.stdout.write(render({ run, ...present(response) }, [], true));
+      throw failure(
+        response,
+        reconcileHelp,
+        input.reconcileSuggestion !== undefined,
+      );
+    const extra = input.after
+      ? await input.after(session, response, snapshot)
+      : { fields: {}, help: [] };
+    process.stdout.write(
+      render({ run, ...present(response), ...extra.fields }, extra.help, true),
+    );
   } finally {
     journal.close();
   }

@@ -17,6 +17,7 @@ import "./s12.test.js";
 import "./raw.test.js";
 import "./identity-rule-create.test.js";
 import "./identity-rule-delete.test.js";
+import "./identity-traffic-exclusion-remove.test.js";
 import "./identity-sensor-aggregate.test.js";
 import "./final-coverage.test.js";
 import "./install-packed.test.js";
@@ -62,6 +63,19 @@ test("S13 generated parser schema skill and catalog refuse drift and repair it",
     assert.equal(check(), 0);
   }
   const reference = join(scratch, "skills/falcon-axi/references/host-list.md");
+  const commandReference = join(scratch, "docs/commands.md");
+  const published = await readFile(commandReference, "utf8");
+  await writeFile(
+    commandReference,
+    published
+      .replace(/^\| `identity traffic-exclusion remove <ips>` .*\n/m, "")
+      .replace(", identity traffic-exclusion remove | yes |", " | yes |")
+      .replace(
+        /\n## identity traffic-exclusion remove\n\n```text\n[\s\S]*?\n```\n/,
+        "",
+      ),
+  );
+  assert.notEqual(check(), 0);
   await rm(reference);
   const extra = join(scratch, "skills/falcon-axi/references/unshipped.md");
   await writeFile(extra, "unshipped");
@@ -71,6 +85,7 @@ test("S13 generated parser schema skill and catalog refuse drift and repair it",
     0,
   );
   assert.equal(check(), 0);
+  assert.equal(await readFile(commandReference, "utf8"), published);
   await assert.rejects(readFile(extra), { code: "ENOENT" });
 });
 

@@ -48,6 +48,7 @@ const postMigrationCommandNames = [
   "identity rule create",
   "identity rule delete",
   "identity sensor aggregate",
+  "identity traffic-exclusion remove",
   "raw get",
   "raw write",
 ];

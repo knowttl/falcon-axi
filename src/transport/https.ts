@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { CliError, object, parseRawResponse, parseResponse } from "../core.js";
 import { origin } from "../origin.js";
+import { hasDuplicateJsonMembers } from "../render.js";
 import { operation } from "./operations.js";
 import { VERSION } from "../version.js";
 import { createLookup } from "./resolver.js";
@@ -19,6 +20,10 @@ import { inspectRtrGrant, consumeRtrGrant } from "../rtr.js";
 import { consumeRawGrant } from "../raw.js";
 import { RAW_RESPONSE_LIMIT, routeProblem } from "./raw-authority.js";
 import { policyRuleCreateBody, policyRuleDeleteTarget } from "./policy-rule.js";
+import {
+  trafficExclusionRemoveAccepted,
+  trafficExclusionRemoveBody,
+} from "./traffic-exclusion.js";
 
 export interface Response {
   status: number;
@@ -34,10 +39,15 @@ interface Prepared {
   path: string;
   headers: Readonly<Record<string, string>>;
   body: string;
-  exception?: "graphql-query" | "malquery-search" | "identity-policy-write";
+  exception?:
+    | "graphql-query"
+    | "malquery-search"
+    | "identity-policy-write"
+    | "identity-graphql-write";
   rtr?: object;
   raw?: { grant: object | undefined };
   operationId?: string;
+  uniqueJsonMembers?: boolean;
 }
 const permits = new WeakSet<Prepared>();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -91,9 +101,11 @@ async function send(
           prepared.path
       : prepared.exception === "graphql-query"
         ? acceptedGraphqlBody(body)
-        : prepared.exception === "malquery-search"
-          ? JSON.stringify(validateSearchBody(body)) === prepared.body
-          : JSON.stringify(policyRuleCreateBody(body)) === prepared.body;
+        : prepared.exception === "identity-graphql-write"
+          ? trafficExclusionRemoveAccepted(body, prepared.body)
+          : prepared.exception === "malquery-search"
+            ? JSON.stringify(validateSearchBody(body)) === prepared.body
+            : JSON.stringify(policyRuleCreateBody(body)) === prepared.body;
     if (!accepted)
       throw new CliError(
         "READ_ONLY_VIOLATION",
@@ -120,7 +132,9 @@ async function send(
       consumeRawGrant(prepared.raw.grant, prepared);
   }
   const rawResponse =
-    !!prepared.raw || prepared.exception === "identity-policy-write";
+    !!prepared.raw ||
+    prepared.exception === "identity-policy-write" ||
+    prepared.exception === "identity-graphql-write";
   const signal = AbortSignal.any([inherited, AbortSignal.timeout(30_000)]);
   signal.throwIfAborted();
   const resolver = createLookup(inherited, signal);
@@ -255,9 +269,15 @@ async function send(
               .toLowerCase();
             if (text) {
               try {
-                body = rawResponse
+                const parsed = rawResponse
                   ? parseRawResponse(text)
                   : parseResponse(text);
+                if (
+                  !prepared.uniqueJsonMembers ||
+                  !(object(parsed) || Array.isArray(parsed)) ||
+                  !hasDuplicateJsonMembers(text)
+                )
+                  body = parsed;
               } catch {
                 /* Non-JSON errors retain status, never raw upstream text. */
               }
@@ -657,9 +677,11 @@ export function requestException(
     variables?: unknown;
     body?: unknown;
     ids?: string;
+    ipList?: readonly string[];
   }>,
   allowUnknown: boolean,
   signal: AbortSignal,
+  responseOptions?: { uniqueJsonMembers: true },
 ): Promise<Response> {
   const descriptor = operation(id);
   const invalid = (): never => {
@@ -703,7 +725,10 @@ export function requestException(
     }
   } else if (descriptor.effect === "graphql-query") {
     const keys = Object.keys(authority);
-    if (keys.includes("query")) {
+    if (keys.join() === "ipList") {
+      body = trafficExclusionRemoveBody(authority.ipList);
+      exception = "identity-graphql-write";
+    } else if (keys.includes("query")) {
       if (
         keys.some((key) => !["query", "variables"].includes(key)) ||
         typeof authority.query !== "string"
@@ -718,7 +743,7 @@ export function requestException(
         invalid();
       body = graphqlBody(authority.document!, authority.variables);
     }
-    exception = "graphql-query";
+    exception ??= "graphql-query";
   } else if (descriptor.effect === "malquery-search") {
     if (Object.keys(authority).join() !== "body") invalid();
     body = validateSearchBody(authority.body);
@@ -737,13 +762,16 @@ export function requestException(
     /^(true|1)$/i.test(process.env.FALCON_AXI_READ_ONLY ?? "false") &&
     (descriptor.effect === "search-lifecycle" ||
       descriptor.effect === "malquery-search" ||
-      descriptor.effect === "identity-policy-write")
+      descriptor.effect === "identity-policy-write" ||
+      exception === "identity-graphql-write")
   )
     throw new CliError(
       "READ_ONLY_VIOLATION",
       descriptor.effect === "identity-policy-write"
         ? "FALCON_AXI_READ_ONLY forbids identity policy rule writes"
-        : "FALCON_AXI_READ_ONLY forbids search lifecycle changes",
+        : exception === "identity-graphql-write"
+          ? "FALCON_AXI_READ_ONLY forbids traffic inspection exclusion changes"
+          : "FALCON_AXI_READ_ONLY forbids search lifecycle changes",
     );
   const serialized = body === undefined ? "" : JSON.stringify(body);
   return acquire(
@@ -753,6 +781,9 @@ export function requestException(
       path,
       body: serialized,
       ...(exception ? { exception } : {}),
+      uniqueJsonMembers:
+        responseOptions?.uniqueJsonMembers === true ||
+        exception === "identity-graphql-write",
       headers: {
         authorization: `Bearer ${token}`,
         "user-agent": `falcon-axi/${VERSION}`,
@@ -767,7 +798,8 @@ export function requestException(
     signal,
     id !== "StartSearchV1" &&
       descriptor.effect !== "malquery-search" &&
-      descriptor.effect !== "identity-policy-write",
+      descriptor.effect !== "identity-policy-write" &&
+      exception !== "identity-graphql-write",
   );
 }
 

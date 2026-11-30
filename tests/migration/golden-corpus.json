@@ -81,8 +81,8 @@
   },
   {
     "name": "auth-status-member-cid",
-    "definitionSha256": "5fb644710e4ec7f7fdfe0c9448bf8d9196714fb768bf399198b8835bc9d36782",
-    "expectedSha256": "e6f2d526e2ef4d6b8ea960e88efd671b4bf92655101f82e9a6a3cfca2d3d50ac"
+    "definitionSha256": "32f924d82b3d1c315d09056b425776f115b290d6bfb88ebf758e6c3bb14a7f86",
+    "expectedSha256": "79ef7988a07e3fc9e51a521f3f93713d99224a21fc618cf8d5391314799fffb4"
   },
   {
     "name": "auth-status-no-credential",
@@ -96,8 +96,8 @@
   },
   {
     "name": "auth-status-retargeted",
-    "definitionSha256": "8810f5fde22ddee9a4243111bbce50b1ffcb7a92108b4a45f4b2842c9321c33d",
-    "expectedSha256": "eb1b81b72823253390f8a653da154344c968ceca148960f47a08b92787f33739"
+    "definitionSha256": "189465f461c29a967073f457fd0a7d19153c0362885e8b92f4e986cc7b509759",
+    "expectedSha256": "fe69d213ec5cbc4c2e778901453e820c821dda61a7eb42800d43938fc50a80a6"
   },
   {
     "name": "auth-status-tenant-denied",
@@ -111,8 +111,8 @@
   },
   {
     "name": "auth-status",
-    "definitionSha256": "3066370a983a4ac3c8b6b296b67aa742e4a6439cd8c1b1eff631cead1e9e65af",
-    "expectedSha256": "a199df43a10719e215913b656f745f1daab7cbdcecb785c5d9553786b006cb83"
+    "definitionSha256": "bde10767f601042fef326dd8e47a94f3084f03ead16b1d5b0afb64c0ea898902",
+    "expectedSha256": "c521e6a0b89085c4b7533163a4f435d2f55683c1d4878da3b63e3d8bb3c79245"
   },
   {
     "name": "bad-since",
@@ -927,8 +927,8 @@
   },
   {
     "name": "help-top",
-    "definitionSha256": "2b5810895a997af63f4a637f512ac8a46143c4313998a7da656ce1d20dc20e71",
-    "expectedSha256": "6ff140fff618e6bcc81771f55d0642438f5c9977054b9ab23097eac195345689"
+    "definitionSha256": "83a394497419a1b07b02650276f95ad1b501b6970f66cbdbb2c4ae8569306e24",
+    "expectedSha256": "69af92a5bed931876d38291d5fa2c2e790f8de8f59b50e65e980e00c798dbcf3"
   },
   {
     "name": "help-vuln-list",
@@ -1512,8 +1512,8 @@
   },
   {
     "name": "scopes",
-    "definitionSha256": "bc3dd852e97dea410c2ed55c7177c6902170a6351c14d75131c634e07d8b4380",
-    "expectedSha256": "0ac9cc0f8c9bf9983665f546b1ea5c39b50ea3c72d6d36a4161cec03965f394e"
+    "definitionSha256": "42b9182292990d61ad79d9e151e65e99984e55564f3f293af612bb2fdd8726b3",
+    "expectedSha256": "568ae4e9eb640c6eefd7c1dc0d5cb76496ebcac8c6a4f1d768234e4a1f877244"
   },
   {
     "name": "search-start-scope-denied",
@@ -1657,8 +1657,8 @@
   },
   {
     "name": "unknown-identity-subcommand",
-    "definitionSha256": "f59b2ff4ef2b2f224618ddaf1a9b7517bc3cf1555d2c563a87c5abba881d777e",
-    "expectedSha256": "538a005978f43ee50ea4660caaaf15c341ac37e2b1b8ead8f0d7e8fb1eae9b32"
+    "definitionSha256": "8ed50e0764fec04cf2b2042e1682ebfbbc8c069f902278bafb068acf7fc3bc62",
+    "expectedSha256": "24493dc5059a4aacc6f443da48e9182ad136c536e79aa8965449d4f9bf00079d"
   },
   {
     "name": "unknown-platform",

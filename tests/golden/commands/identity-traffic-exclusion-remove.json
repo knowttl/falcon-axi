@@ -1,0 +1,11 @@
+{
+  "name": "identity traffic-exclusion remove",
+  "order": 2303.9,
+  "summary": "  identity traffic-exclusion remove <ips> remove traffic inspection exclusions",
+  "scopes": [
+    {
+      "scope": "Identity Protection GraphQL:write",
+      "access": "write"
+    }
+  ]
+}

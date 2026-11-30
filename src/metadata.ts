@@ -174,6 +174,16 @@ const declarations: Command[] = [
     positional: "rule identifier",
   },
   {
+    name: "identity traffic-exclusion remove",
+    order: 2303.9,
+    summary:
+      "  identity traffic-exclusion remove <ips> remove traffic inspection exclusions",
+    values: ["confirm"],
+    booleans: ["execute"],
+    operations: ["api_preempt_proxy_post_graphql"],
+    positional: "IP address list",
+  },
+  {
     name: "identity sensor show",
     order: 2303,
     summary:
@@ -653,6 +663,8 @@ export const recoveryHelp = (
     return "Run `falcon-axi malquery search --help` to start a search and obtain a request identifier";
   if (name === "malquery show")
     return "Run `falcon-axi malquery show --help` for the SHA-256 argument it expects";
+  if (name === "identity traffic-exclusion remove")
+    return "Run `falcon-axi identity traffic-exclusion remove --help` for the IP address list format";
   const words = name.split(" ");
   const collection =
     name === "rtr run"

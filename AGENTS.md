@@ -29,12 +29,13 @@ Three consequences that catch people out:
   `NGSIEM:write` on one, and any `:write` scope on a `read` descriptor.
   The `graphql-query` allowlist is exactly `api_preempt_proxy_post_graphql`, sealed the same way to
   `Identity Protection GraphQL:write`.
-  GraphQL text reaches it as a registered document from `src/transport/documents.json`, or as an `identity graphql` document that the parser accepts as exactly one query operation.
-  A mutation, a subscription, or a document that does not parse is refused before send.
+  GraphQL queries reach it through the registered or parser-checked document paths specified in `docs/design/v1.md` §3.3 property 8.
+  Those paths refuse mutations, subscriptions, and unparseable documents before send.
   N4 seals `malquery-search` to exactly `PostMalQueryExactSearchV1` and `PostMalQueryFuzzySearchV1`,
   with `MalQuery:write`, canonical POST routes, validated literal patterns, and bounded results rechecked at the sink.
   N3 separately seals its guarded RTR lifecycle (§4.5); N4 admits no hunt, multidownload, or sample download.
   The `identity-policy-write` allowlist is exactly `post_policy_rules` and `delete_policy_rules`, sealed to `Identity Protection Policy Rules:write`, and `identity rule create` and `identity rule delete` send their fixed requests through the same write gate as `raw write`.
+  The one GraphQL mutation, `identity traffic-exclusion remove`, is a fixed document in `src/transport/traffic-exclusion.ts` (never in `documents.json`) behind that same gate, tagged `identity-graphql-write` and rebuilt byte-exact at the sink.
   Admitting a further state-changing operation requires editing its closed allowlist (§3.3), which is the reviewable diff §1.6 demands.
 
 See `docs/design/v1.md` §0 (the stance), §1.5 (classes without a dedicated command), §2.2 (the two-citation rule),
@@ -69,7 +70,7 @@ plus the `scopes` matrix and the home view.
 The exclusion inventories (`exclusion list|show` with `--type`) and quarantined file metadata
 (`quarantine list|show`) also ship as read-only commands.
 Malware family reads (`malware list`, `malware show`), Identity Protection policy-rule reads
-(`identity rule list`, `identity rule show`), the gated policy-rule create and delete (`identity rule create`, `identity rule delete`), and Discover IoT inventory (`iot list`) also ship.
+(`identity rule list`, `identity rule show`), the gated policy-rule create and delete (`identity rule create`, `identity rule delete`), the gated traffic inspection exclusion removal (`identity traffic-exclusion remove`), and Discover IoT inventory (`iot list`) also ship.
 The generated command reference in `docs/commands.md` is the authoritative list of shipped commands, and
 no help text, suggestion, or skill may advertise an unshipped command.
 `pnpm run verify` is the single local entry point for the complete offline required-check set.

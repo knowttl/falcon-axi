@@ -114,19 +114,28 @@ export function violations(source: string, name: string): string[] {
             (name === "cli.ts" && specifier.text === "./rtr.js") ||
             (name === "cli.ts" && specifier.text === "./raw.js") ||
             (name === "cli.ts" && specifier.text === "./identity-rule.js") ||
+            (name === "cli.ts" && specifier.text === "./identity-traffic.js") ||
+            (name === "identity-traffic.ts" && specifier.text === "./raw.js") ||
+            (name === "identity-traffic.ts" &&
+              specifier.text === "./transport/traffic-exclusion.js") ||
             (name === "identity-rule.ts" && specifier.text === "./raw.js") ||
             (name === "identity-rule.ts" &&
               specifier.text === "./transport/policy-rule.js") ||
             (name === "transport/https.ts" && specifier.text === "../rtr.js") ||
             (name === "transport/https.ts" && specifier.text === "../raw.js") ||
             (name === "transport/https.ts" &&
+              specifier.text === "../render.js") ||
+            (name === "transport/https.ts" &&
               specifier.text === "./policy-rule.js") ||
+            (name === "transport/https.ts" &&
+              specifier.text === "./traffic-exclusion.js") ||
             ([
               "credentials.ts",
               "rtr.ts",
               "raw.ts",
               "cli.ts",
               "identity-rule.ts",
+              "identity-traffic.ts",
             ].includes(name) &&
               specifier.text === "./rtr-policy.js") ||
             (["rtr.ts", "raw.ts"].includes(name) &&
