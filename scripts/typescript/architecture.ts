@@ -124,6 +124,8 @@ export function violations(source: string, name: string): string[] {
             (name === "transport/https.ts" && specifier.text === "../rtr.js") ||
             (name === "transport/https.ts" && specifier.text === "../raw.js") ||
             (name === "transport/https.ts" &&
+              specifier.text === "../render.js") ||
+            (name === "transport/https.ts" &&
               specifier.text === "./policy-rule.js") ||
             (name === "transport/https.ts" &&
               specifier.text === "./traffic-exclusion.js") ||

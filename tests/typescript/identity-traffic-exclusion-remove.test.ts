@@ -314,6 +314,72 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         assert.equal(records[1]!.outcome, "responded");
       });
 
+    const duplicateSnapshot: Reply = {
+      status: 200,
+      body: Buffer.from(
+        '{"data":{"trafficInspectionExclusionListStatus":[{"ip":"192.0.2.10","status":"ACTIVE","protocol":null,"port":null}],"trafficInspectionExclusionListStatus":[]}}',
+      ),
+    };
+    const duplicateAcknowledgement: Reply = {
+      status: 200,
+      body: Buffer.from(
+        '{"errors":[{"message":"failed"}],"errors":[],"data":{"removeFromTrafficInspectionExclusionList":{"__typename":"TrafficInspectionExclusionListResult"}}}',
+      ),
+    };
+    for (const [stage, before, after, mutation, documents, outcomes] of [
+      [
+        "initial snapshot",
+        duplicateSnapshot,
+        snapshot(),
+        accepted,
+        [readDocument],
+        ["not_sent", "not_sent"],
+      ],
+      [
+        "mutation acknowledgement",
+        snapshot(),
+        snapshot(),
+        duplicateAcknowledgement,
+        [readDocument, removeDocument],
+        ["not_sent", "responded"],
+      ],
+      [
+        "final snapshot",
+        snapshot(),
+        duplicateSnapshot,
+        accepted,
+        [readDocument, removeDocument, readDocument],
+        ["not_sent", "responded"],
+      ],
+    ] as const)
+      test(`S13 identity traffic-exclusion remove rejects duplicate JSON members in the ${stage}`, async () => {
+        const env = await state();
+        const confirm = await confirmValue();
+        tenant(before, after, mutation);
+        const result = await run(
+          args("ops", ips, "--execute", "--confirm", confirm),
+          env,
+        );
+        const output = value(result.stdout);
+        if (stage === "final snapshot") {
+          assert.equal(result.code, 0, result.stdout);
+          assert.equal(output.status, 200);
+          assert.equal(output.after, undefined);
+          assert.match(
+            (output.help as string[]).join("\n"),
+            /list could not be re-read/,
+          );
+        } else {
+          assert.equal(result.code, 1, result.stdout);
+          assert.equal(output.code, "UPSTREAM_ERROR");
+        }
+        assert.deepEqual(documentsSent(), documents);
+        assert.deepEqual(
+          (await journal(env)).map((record) => record.outcome),
+          outcomes,
+        );
+      });
+
     for (const [name, reply, code, outcome, status] of [
       [
         "500",

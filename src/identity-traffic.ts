@@ -76,6 +76,7 @@ export async function identityTrafficExclusionRemove(
       { query: TRAFFIC_EXCLUSION_STATUS, variables: {} },
       allowUnknown,
       signal,
+      { uniqueJsonMembers: true },
     );
     observeRate(session, response);
     const subject = "the traffic inspection exclusion list";

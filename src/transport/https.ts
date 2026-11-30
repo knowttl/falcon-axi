@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { CliError, object, parseRawResponse, parseResponse } from "../core.js";
 import { origin } from "../origin.js";
+import { hasDuplicateJsonMembers } from "../render.js";
 import { operation } from "./operations.js";
 import { VERSION } from "../version.js";
 import { createLookup } from "./resolver.js";
@@ -46,6 +47,7 @@ interface Prepared {
   rtr?: object;
   raw?: { grant: object | undefined };
   operationId?: string;
+  uniqueJsonMembers?: boolean;
 }
 const permits = new WeakSet<Prepared>();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -267,9 +269,15 @@ async function send(
               .toLowerCase();
             if (text) {
               try {
-                body = rawResponse
+                const parsed = rawResponse
                   ? parseRawResponse(text)
                   : parseResponse(text);
+                if (
+                  !prepared.uniqueJsonMembers ||
+                  !(object(parsed) || Array.isArray(parsed)) ||
+                  !hasDuplicateJsonMembers(text)
+                )
+                  body = parsed;
               } catch {
                 /* Non-JSON errors retain status, never raw upstream text. */
               }
@@ -673,6 +681,7 @@ export function requestException(
   }>,
   allowUnknown: boolean,
   signal: AbortSignal,
+  responseOptions?: { uniqueJsonMembers: true },
 ): Promise<Response> {
   const descriptor = operation(id);
   const invalid = (): never => {
@@ -772,6 +781,9 @@ export function requestException(
       path,
       body: serialized,
       ...(exception ? { exception } : {}),
+      uniqueJsonMembers:
+        responseOptions?.uniqueJsonMembers === true ||
+        exception === "identity-graphql-write",
       headers: {
         authorization: `Bearer ${token}`,
         "user-agent": `falcon-axi/${VERSION}`,
