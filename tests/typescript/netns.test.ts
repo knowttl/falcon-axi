@@ -27,13 +27,16 @@ test("netns TCP/TLS stall respects inherited budget and settles", async () => {
   assert.equal(baseline.code, 0, baseline.stdout);
   reset();
   const sockets = new Set<Socket>();
-  let handshakeBytes = 0;
+  const helloPrefix = Buffer.alloc(6);
+  let received = 0;
   const stalled = tcpServer((socket) => {
     sockets.add(socket);
-    socket.on("data", (chunk: Buffer) => {
-      handshakeBytes += chunk.length;
-    });
     socket.once("close", () => sockets.delete(socket));
+  });
+  stalled.once("connection", (socket) => {
+    socket.on("data", (chunk: Buffer) => {
+      received += chunk.copy(helloPrefix, received);
+    });
   });
   await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
   const address = stalled.address();
@@ -44,9 +47,10 @@ test("netns TCP/TLS stall respects inherited budget and settles", async () => {
       { S01_DELIVERY_PORT: String(address.port) },
     );
     assert.match(result.stdout, /code: WAIT_TIMEOUT/);
-    assert.ok(
-      handshakeBytes > 0,
-      "the listener never received a TLS handshake",
+    assert.deepEqual(
+      [helloPrefix[0], helloPrefix[1], helloPrefix[5]],
+      [0x16, 0x03, 0x01],
+      "the listener never received a TLS ClientHello",
     );
     assert.ok(
       result.elapsed - baseline.elapsed < 1600,

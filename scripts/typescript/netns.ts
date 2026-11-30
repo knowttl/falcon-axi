@@ -46,10 +46,6 @@ export function runNodeInNetns(
   args: string[],
   env: Record<string, string>,
 ): NetnsRun {
-  if (process.platform !== "linux")
-    return {
-      unavailable: `${process.platform} has no Linux network namespaces`,
-    };
   const directory = mkdtempSync(join(tmpdir(), "falcon-netns-"));
   try {
     const resolver = join(directory, "resolv.conf");
