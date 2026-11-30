@@ -21,7 +21,7 @@ commands:
         fi
       ); then
         printf "%s\n" "$output"
-        exec node scripts/validation-digest.mjs
+        FALCON_NETNS_REQUIRED=1 exec node scripts/validation-digest.mjs
       else
         status=$?
         printf "%s\n" "$output" >&2

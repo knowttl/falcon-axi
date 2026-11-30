@@ -1,7 +1,7 @@
 # TypeScript implementation
 
 The [approved settlement amendment](s01-primitive-amendment.md#dns-deadline-settlement) owns the DNS resolver and process settlement contract.
-The installed-artifact regression uses a three-second local DNS blackhole and requires WAIT_TIMEOUT and process settlement within the inherited one-second budget plus startup allowance.
+The installed-artifact regression runs in the netns tier against a three-second local DNS blackhole and requires WAIT_TIMEOUT and process settlement within the inherited one-second budget plus startup allowance.
 
 This tree prepares the reviewed Node 24 TypeScript cutover; the Python implementation is preserved in release history rather than shipped alongside it.
 The package provides the `falcon-axi` and `falcon-axi-hook` executables.
@@ -67,8 +67,14 @@ The GraphQL parser is the runtime dependency `graphql` 16.13.1.
 It verifies the fixed documents' operation, root and variable contracts and decides which `identity graphql` documents may be sent.
 The response-diagnostic replacements exercise bounded shapes at the candidate's validation boundary; Python validator-library issue annotations have no runtime producer in the hand-validated candidate.
 The installed check packs an explicit compiled-source allowlist, installs outside the checkout and executes the npm bin from a directory containing spaces.
-Linux user/network/mount namespaces and iproute2 are required for that check.
-Only loopback is enabled; an actual external connect is required to fail with ENETUNREACH.
+Every slice runs its tests under the inherited Linux seccomp IP socket deny with Unix-socket delivery, so the installed CLI, the env-stripped resolver child, npm and tar cannot open an IPv4 or IPv6 socket.
+A canary requires an actual external connect to fail with EPERM in the test process and in an env-stripped child.
+The resolver settlement contract is also proved there with a resolver worker that never answers: the lookup fails at the budget, the worker is gone, and the process settles in under 1.6 seconds.
+The S01-S10 slices then run a netns tier for the checks that need real loopback TCP or UDP: the TCP/TLS stall, the HTTP proxy CONNECT path, and the installed read against a three-second local DNS blackhole.
+The tier uses `unshare` when unprivileged user namespaces are allowed, otherwise `docker run --network none` with the image built from `scripts/netns.Dockerfile`, and otherwise prints a named skip that states the reason.
+Inside the tier only loopback exists, `/etc/resolv.conf` points at the local blackhole, and an actual external connect is required to fail with ENETUNREACH.
+`FALCON_NETNS_REQUIRED=1` turns the skip into a failure; the pipeline Test command sets it, so the tier is mandatory there.
+The seccomp filter requires x86_64 Linux and `/usr/bin/gcc`.
 Synthetic TLS delivery is injected only by the unpackaged test launcher after production origin and operation checks.
 The CLI contains no fake-origin flag, config field, environment selector or recorded transport.
 The separate compiled primitive gate also requires `cc` to build its test-only network-denial launcher and fault-injection library.
