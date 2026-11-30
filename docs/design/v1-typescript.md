@@ -67,10 +67,11 @@ The GraphQL parser is the runtime dependency `graphql` 16.13.1.
 It verifies the fixed documents' operation, root and variable contracts and decides which `identity graphql` documents may be sent.
 The response-diagnostic replacements exercise bounded shapes at the candidate's validation boundary; Python validator-library issue annotations have no runtime producer in the hand-validated candidate.
 The installed check packs an explicit compiled-source allowlist, installs outside the checkout and executes the npm bin from a directory containing spaces.
-Every slice runs its tests under the inherited Linux seccomp IP socket deny with Unix-socket delivery, so the installed CLI, the env-stripped resolver child, npm and tar cannot open an IPv4 or IPv6 socket.
-A canary requires an actual external connect to fail with EPERM in the test process and in an env-stripped child.
+The native path for every slice runs its tests under the inherited Linux seccomp IP socket deny with Unix-socket delivery, so the installed CLI, the env-stripped resolver child, npm and tar cannot open an IPv4 or IPv6 socket.
+A canary requires IPv4 and IPv6 loopback socket binds to fail with EPERM in the test process and in an env-stripped child.
 The resolver settlement contract is also proved there with a resolver worker that never answers: the lookup fails at the budget, the worker is gone, and the process settles in under 1.6 seconds.
-The S01-S10 slices then run a netns tier for the checks that need real loopback TCP or UDP: the TCP/TLS stall, the HTTP proxy CONNECT path, and the installed read against a three-second local DNS blackhole.
+The optional Artium path runs without kernel isolation in every slice.
+The native S01-S10 slices then run a netns tier for the TCP/TLS stall, the HTTP proxy CONNECT path, and the installed read against a three-second local DNS blackhole.
 The tier uses `unshare` when unprivileged user namespaces are allowed, otherwise `docker run --network none` with the image built from `scripts/netns.Dockerfile`, and otherwise prints a named skip that states the reason.
 Inside the tier only loopback exists, `/etc/resolv.conf` points at the local blackhole, and an actual external connect is required to fail with ENETUNREACH.
 `FALCON_NETNS_REQUIRED=1` turns the skip into a failure; the pipeline Test command sets it, so the tier is mandatory there.

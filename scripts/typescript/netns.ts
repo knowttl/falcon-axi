@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const blackholeResolver =
+const blackholeResolver =
   "nameserver 127.0.0.1\noptions timeout:3 attempts:1\n";
 
 export type NetnsRun =
@@ -18,6 +18,17 @@ const root = fileURLToPath(new URL("../../../", import.meta.url)).replace(
   "",
 );
 
+function failureDetail(
+  command: string,
+  result: SpawnSyncReturns<string>,
+): string {
+  return (
+    result.error?.message ??
+    (result.stderr?.trim().split("\n")[0] ||
+      `${command} exited with status ${result.status}`)
+  );
+}
+
 function failure(
   command: string,
   args: string[],
@@ -28,12 +39,7 @@ function failure(
     encoding: "utf8",
     stdio: ["pipe", "pipe", input ? "inherit" : "pipe"],
   });
-  if (result.status === 0) return undefined;
-  return (
-    result.error?.message ??
-    (result.stderr?.trim().split("\n")[0] ||
-      `${command} exited with status ${result.status}`)
-  );
+  return result.status === 0 ? undefined : failureDetail(command, result);
 }
 
 export function runNodeInNetns(
@@ -76,38 +82,41 @@ export function runNodeInNetns(
         failure("docker", ["build", "--tag", image, "-"], dockerfile));
     if (docker)
       return { unavailable: `unshare: ${unshare}; docker: ${docker}` };
-    return {
-      mechanism: `docker --network none (${image})`,
-      result: spawnSync(
-        "docker",
-        [
-          "run",
-          "--rm",
-          "--init",
-          "--pull",
-          "never",
-          "--network",
-          "none",
-          "--user",
-          `${process.getuid!()}:${process.getgid!()}`,
-          "--tmpfs",
-          "/tmp:mode=1777,exec",
-          "--volume",
-          `${root}:${root}:ro`,
-          "--volume",
-          `${resolver}:/etc/resolv.conf:ro`,
-          "--workdir",
-          root,
-          ...Object.entries({ ...env, HOME: "/tmp" }).flatMap(
-            ([name, value]) => ["--env", `${name}=${value}`],
-          ),
-          image,
-          "node",
-          ...args,
-        ],
-        { encoding: "utf8" },
-      ),
-    };
+    const result = spawnSync(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--init",
+        "--pull",
+        "never",
+        "--network",
+        "none",
+        "--user",
+        `${process.getuid!()}:${process.getgid!()}`,
+        "--tmpfs",
+        "/tmp:mode=1777,exec",
+        "--volume",
+        `${root}:${root}:ro`,
+        "--volume",
+        `${resolver}:/etc/resolv.conf:ro`,
+        "--workdir",
+        root,
+        ...Object.entries({ ...env, HOME: "/tmp" }).flatMap(([name, value]) => [
+          "--env",
+          `${name}=${value}`,
+        ]),
+        image,
+        "node",
+        ...args,
+      ],
+      { encoding: "utf8" },
+    );
+    if (result.error || [125, 126, 127].some((code) => code === result.status))
+      return {
+        unavailable: `unshare: ${unshare}; docker run: ${failureDetail("docker", result)}`,
+      };
+    return { mechanism: `docker --network none (${image})`, result };
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

@@ -8,7 +8,6 @@ import { createServer as tcpServer, connect } from "node:net";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { blackholeResolver } from "../../scripts/typescript/netns.js";
 import {
   assertRead,
   executable,
@@ -28,8 +27,12 @@ test("netns TCP/TLS stall respects inherited budget and settles", async () => {
   assert.equal(baseline.code, 0, baseline.stdout);
   reset();
   const sockets = new Set<Socket>();
+  let handshakeBytes = 0;
   const stalled = tcpServer((socket) => {
     sockets.add(socket);
+    socket.on("data", (chunk: Buffer) => {
+      handshakeBytes += chunk.length;
+    });
     socket.once("close", () => sockets.delete(socket));
   });
   await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
@@ -41,6 +44,10 @@ test("netns TCP/TLS stall respects inherited budget and settles", async () => {
       { S01_DELIVERY_PORT: String(address.port) },
     );
     assert.match(result.stdout, /code: WAIT_TIMEOUT/);
+    assert.ok(
+      handshakeBytes > 0,
+      "the listener never received a TLS handshake",
+    );
     assert.ok(
       result.elapsed - baseline.elapsed < 1600,
       `invocation settled at ${result.elapsed} ms; startup baseline ${baseline.elapsed} ms`,
@@ -92,7 +99,10 @@ test("netns HTTP proxy uses CONNECT and carries the read only inside verified TL
   }
 });
 test("netns DNS blackhole: installed read settles within the inherited invocation budget", async () => {
-  assert.equal(await readFile("/etc/resolv.conf", "utf8"), blackholeResolver);
+  assert.equal(
+    await readFile("/etc/resolv.conf", "utf8"),
+    "nameserver 127.0.0.1\noptions timeout:3 attempts:1\n",
+  );
   const home = await mkdtemp(join(tmpdir(), "falcon-dns-deadline-"));
   const dns = createSocket("udp4");
   let queries = 0;

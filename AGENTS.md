@@ -75,7 +75,8 @@ The generated command reference in `docs/commands.md` is the authoritative list 
 no help text, suggestion, or skill may advertise an unshipped command.
 `pnpm run verify` is the single local entry point for the complete offline required-check set.
 It runs TypeScript compilation, formatting, architecture and generated checks, package artifact checks, and the cumulative native suite with network isolation.
-Network isolation is the seccomp IP socket deny for every slice plus a netns tier (`unshare`, else Docker `--network none`) that no-mistakes requires through `FALCON_NETNS_REQUIRED=1`; see `docs/design/v1-typescript.md`.
+The native path uses the seccomp IP socket deny for every slice plus a netns tier (`unshare`, else Docker `--network none`) that no-mistakes requires through `FALCON_NETNS_REQUIRED=1` (see `docs/design/v1-typescript.md`).
+The optional Artium path runs without kernel isolation in every slice.
 The Python test files remain frozen safety-ledger provenance and are read as bytes, never executed by this gate.
 `tests/golden/` is the recorded-invocation gate; `docs/design/v1-python.md` §5 owns its comparison contract and release-version exception.
 Its stage 1 scenarios are also the cross-language parity gate, because the TypeScript stage 1 this port

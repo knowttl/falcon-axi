@@ -1563,9 +1563,44 @@ export async function outboundErrors(): Promise<string[]> {
   });
   return [inProcess, child.stdout];
 }
-test("outbound IP sockets are denied by the inherited seccomp filter, including env-stripped children", async () => {
-  assert.deepEqual(await outboundErrors(), ["EPERM", "EPERM"]);
-});
+async function ipSocketOutcomes(): Promise<string[]> {
+  const { createSocket } = await import("node:dgram");
+  return Promise.all(
+    (
+      [
+        ["udp4", "127.0.0.1"],
+        ["udp6", "::1"],
+      ] as const
+    ).map(
+      ([type, address]) =>
+        new Promise<string>((resolve) => {
+          const socket = createSocket(type);
+          socket.once("error", (error: NodeJS.ErrnoException) => {
+            socket.close();
+            resolve(error.code ?? error.message);
+          });
+          socket.bind(0, address, () => {
+            socket.close();
+            resolve("bound");
+          });
+        }),
+    ),
+  );
+}
+if (process.env.S01_ACTIVE_PATH !== "artium")
+  test("IP socket creation is denied by the inherited seccomp filter, including env-stripped children", async () => {
+    const child = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `(${ipSocketOutcomes.toString()})().then((outcomes) => console.log(JSON.stringify(outcomes)));`,
+      ],
+      { env: {}, encoding: "utf8", timeout: 10000 },
+    );
+    assert.equal(child.status, 0, child.stderr);
+    assert.deepEqual(await ipSocketOutcomes(), ["EPERM", "EPERM"]);
+    assert.deepEqual(JSON.parse(child.stdout), ["EPERM", "EPERM"]);
+  });
 test("DNS resolution settles within the inherited invocation budget when the resolver never answers", async () => {
   const resolverDirectory = await mkdtemp(
     join(tmpdir(), "falcon-dns-settlement-"),
@@ -1583,7 +1618,7 @@ test("DNS resolution settles within the inherited invocation budget when the res
     );
     await writeFile(
       join(resolverDirectory, "dns-worker.js"),
-      'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("./worker.pid", import.meta.url), String(process.pid));\nsetInterval(() => {}, 60000);\n',
+      'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("./worker.pid", import.meta.url), String(process.pid));\nsetTimeout(() => {}, 5000);\n',
     );
     await writeFile(
       join(resolverDirectory, "driver.js"),
