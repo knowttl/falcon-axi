@@ -109,8 +109,7 @@ Falcon authorizes the selected route using the API client's scopes.
 Raw output preserves fields while redacting secrets in their names and values.
 Set `FALCON_AXI_READ_ONLY=1` to block the operations listed in [shipped enforcement](docs/read-only.md).
 Passive history, local previews, and Identity Protection query reads remain available.
-Identity GraphQL requires a write-labelled scope. Fixed commands send registered documents, and `identity graphql` sends a parser-checked query (§4.4 of the design).
-`identity traffic-exclusion remove` sends one fixed mutation behind the write gate.
+See the [Identity Protection GraphQL contract](docs/design/v1.md#44-the-identity-protection-directory-was-excluded-on-the-credential-scope-test-and-captain-exception-n2-reversed-it) for queries and gated removal.
 Credentials use environment or file references; tokens stay in memory, and credentials and standalone tenant CIDs are redacted.
 Composite detection IDs retain embedded tenant CIDs, so treat investigation output as sensitive.
 See [shipped enforcement](docs/read-only.md) for gates, data handling, and recovery.
