@@ -9,13 +9,14 @@ export const TRAFFIC_EXCLUSION_LIMIT = 100;
 const octet = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
 const ipv4 = new RegExp(`^${octet}(?:\\.${octet}){3}$`);
 
-function ipv6(value: string): boolean {
+export function trafficExclusionIpKey(value: string): string | undefined {
+  if (ipv4.test(value)) return value;
   if (!value.includes(":") || !/^[0-9A-Fa-f:.]{2,45}$/.test(value))
-    return false;
+    return undefined;
   try {
-    return new URL(`http://[${value}]/`).hostname.startsWith("[");
+    return new URL(`http://[${value}]/`).hostname;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -34,10 +35,10 @@ export function trafficExclusionIps(value: unknown): string[] {
     invalid(
       `at most ${TRAFFIC_EXCLUSION_LIMIT} addresses can be removed at once`,
     );
-  for (const ip of ips)
-    if (!ipv4.test(ip) && !ipv6(ip))
-      invalid("each entry must be one IPv4 or IPv6 address");
-  if (new Set(ips).size !== ips.length)
+  const keys = ips.map(trafficExclusionIpKey);
+  if (keys.includes(undefined))
+    invalid("each entry must be one IPv4 or IPv6 address");
+  if (new Set(keys).size !== keys.length)
     invalid("the IP address list repeats an address");
   return ips;
 }

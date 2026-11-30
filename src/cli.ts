@@ -342,6 +342,7 @@ export async function main(argv: string[], bin?: string): Promise<number> {
         base,
         allowUnknown,
         controller.signal,
+        contextualHelp,
       );
       return 0;
     }

@@ -8,23 +8,39 @@ import { malformed } from "./response.js";
 import { readOnly } from "./rtr-policy.js";
 import { requestException } from "./transport/https.js";
 import type { Response } from "./transport/https.js";
+import { operation } from "./transport/operations.js";
 import {
   TRAFFIC_EXCLUSION_STATUS,
+  trafficExclusionIpKey,
   trafficExclusionIps,
   trafficExclusionRemoveBody,
 } from "./transport/traffic-exclusion.js";
 
 const operationId = "api_preempt_proxy_post_graphql";
-const route = "/identity-protection/combined/graphql/v1";
 const reread =
   "Re-read the list with `falcon-axi identity graphql --query 'query { trafficInspectionExclusionListStatus { ip status protocol port } }'`";
 
 type Entry = {
-  ip: unknown;
-  status: unknown;
-  protocol: unknown;
-  port: unknown;
+  ip: string;
+  status: string;
+  protocol: string | null;
+  port: number | null;
 };
+
+const statuses = ["ACTIVE", "PENDING_ADD", "PENDING_REMOVE", "FAILED_ADD"];
+
+function entry(row: unknown): row is Entry {
+  return (
+    object(row) &&
+    typeof row.ip === "string" &&
+    trafficExclusionIpKey(row.ip) !== undefined &&
+    typeof row.status === "string" &&
+    statuses.includes(row.status) &&
+    (row.protocol === null || typeof row.protocol === "string") &&
+    (row.port === null ||
+      (typeof row.port === "number" && Number.isInteger(row.port)))
+  );
+}
 
 const errors = (body: Record<string, unknown>): boolean =>
   Object.hasOwn(body, "errors") &&
@@ -36,6 +52,7 @@ export async function identityTrafficExclusionRemove(
   base: string,
   allowUnknown: boolean,
   signal: AbortSignal,
+  contextualHelp: (help: readonly string[]) => string[],
 ): Promise<void> {
   const executing = invocation.flags.has("--execute");
   if (invocation.flags.has("--confirm") && !executing)
@@ -46,7 +63,7 @@ export async function identityTrafficExclusionRemove(
       "FALCON_AXI_READ_ONLY forbids traffic inspection exclusion changes",
     );
   const ips = trafficExclusionIps(invocation.id);
-  const requested = new Set(ips);
+  const requested = new Set(ips.map(trafficExclusionIpKey));
   const read = async (session: Session): Promise<Entry[]> => {
     const response = await requestException(
       operationId,
@@ -65,13 +82,13 @@ export async function identityTrafficExclusionRemove(
       object(body.data) && !errors(body)
         ? body.data.trafficInspectionExclusionListStatus
         : undefined;
-    if (!Array.isArray(rows) || !rows.every(object))
+    if (!Array.isArray(rows) || !rows.every(entry))
       malformed(response, `Falcon did not return ${subject}`, [
         "Retry shortly",
         "Quote the trace_id when opening a CrowdStrike support case",
       ]);
-    return (rows as Record<string, unknown>[])
-      .filter((row) => typeof row.ip === "string" && requested.has(row.ip))
+    return rows
+      .filter((row) => requested.has(trafficExclusionIpKey(row.ip)))
       .map((row) => ({
         ip: row.ip,
         status: row.status,
@@ -79,10 +96,11 @@ export async function identityTrafficExclusionRemove(
         port: row.port,
       }));
   };
+  const descriptor = operation(operationId);
   await runGatedWrite({
     operationName: "identity-traffic-exclusion-remove",
-    method: "POST",
-    path: route,
+    method: descriptor.method,
+    path: descriptor.path,
     query: "",
     body: JSON.stringify(trafficExclusionRemoveBody(ips)),
     executing,
@@ -112,7 +130,15 @@ export async function identityTrafficExclusionRemove(
       ),
     after: async (session: Session, response: Response, snapshot) => {
       const body = response.body;
-      if (!object(body) || errors(body) || !object(body.data))
+      const acknowledgement =
+        object(body) && !errors(body) && object(body.data)
+          ? body.data.removeFromTrafficInspectionExclusionList
+          : undefined;
+      if (
+        !object(acknowledgement) ||
+        typeof acknowledgement.__typename !== "string" ||
+        !acknowledgement.__typename
+      )
         throw new CliError(
           "UPSTREAM_ERROR",
           "Falcon did not confirm the traffic inspection exclusion removal",
@@ -124,8 +150,11 @@ export async function identityTrafficExclusionRemove(
         );
       const before = snapshot as Entry[];
       const help: string[] = [];
+      const present = new Set(
+        before.map((row) => trafficExclusionIpKey(row.ip)),
+      );
       const absent = ips.filter(
-        (ip) => !before.some((entry) => entry.ip === ip),
+        (ip) => !present.has(trafficExclusionIpKey(ip)),
       );
       if (absent.length)
         help.push(
@@ -137,11 +166,11 @@ export async function identityTrafficExclusionRemove(
       } catch (error) {
         return {
           fields: { before },
-          help: [
+          help: contextualHelp([
             ...help,
             `The removal was answered, but the list could not be re-read: ${error instanceof Error ? error.message : "unknown error"}`,
             reread,
-          ],
+          ]),
         };
       }
       if (after.some((entry) => entry.status === "PENDING_REMOVE"))
@@ -149,7 +178,7 @@ export async function identityTrafficExclusionRemove(
           "PENDING_REMOVE means Falcon accepted the removal but has not applied it yet",
           reread,
         );
-      return { fields: { before, after }, help };
+      return { fields: { before, after }, help: contextualHelp(help) };
     },
   });
 }

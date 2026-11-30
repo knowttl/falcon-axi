@@ -3,6 +3,7 @@ import { test, beforeEach } from "node:test";
 import { readFile, writeFile, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { decode } from "@toon-format/toon";
+import { Kind, parse, print } from "graphql";
 import { directory, run, reset, wire, dynamicResponse } from "./s01.test.js";
 
 let config: string;
@@ -64,43 +65,71 @@ async function journal(
     .split("\n")
     .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
-async function confirmValue(list = ips): Promise<string> {
-  const preview = await run(args("ops", list));
+async function confirmValue(list = ips, ...rest: string[]): Promise<string> {
+  const preview = await run(args("ops", list, ...rest));
   assert.equal(preview.code, 0, preview.stdout);
   return (value(preview.stdout).preview as { confirm: string }).confirm;
 }
-const mutating = (body: Record<string, unknown>): boolean =>
-  typeof body.query === "string" && body.query.startsWith("mutation");
-function tenant(
-  before: { ip: string; status: string }[],
-  after: { ip: string; status: string }[],
-  mutation: { status: number; body: unknown } = {
-    status: 200,
-    body: {
-      data: {
-        removeFromTrafficInspectionExclusionList: {
-          __typename: "TrafficInspectionExclusionListResult",
-        },
+const readDocument = print(
+  parse(
+    "query { trafficInspectionExclusionListStatus { ip status protocol port } }",
+  ),
+);
+const removeDocument = print(
+  parse(
+    "mutation ($input: IpList!) { removeFromTrafficInspectionExclusionList(input: $input) { __typename } }",
+  ),
+);
+function documentOf(body: Record<string, unknown>): string {
+  assert.equal(typeof body.query, "string");
+  const document = parse(body.query as string);
+  const definition = document.definitions[0];
+  assert.equal(document.definitions.length, 1);
+  assert.ok(definition?.kind === Kind.OPERATION_DEFINITION);
+  const { name: _, ...operation } = definition;
+  return print({ ...document, definitions: [operation] });
+}
+const documentsSent = (): string[] =>
+  requests().map((request) => documentOf(JSON.parse(request.body)));
+
+type Reply = { status: number; body: unknown };
+const snapshot = (...rows: unknown[]): Reply => ({
+  status: 200,
+  body: { data: { trafficInspectionExclusionListStatus: rows } },
+});
+const accepted: Reply = {
+  status: 200,
+  body: {
+    data: {
+      removeFromTrafficInspectionExclusionList: {
+        __typename: "TrafficInspectionExclusionListResult",
       },
     },
   },
-): void {
-  let reads = 0;
-  dynamicResponse("api_preempt_proxy_post_graphql", (_query, body) => {
-    if (mutating(body)) return mutation;
-    const rows = (reads++ === 0 ? before : after).map((row) => ({
-      ...row,
-      protocol: null,
-      port: null,
-    }));
-    return {
-      status: 200,
-      body: { data: { trafficInspectionExclusionListStatus: rows } },
-    };
+};
+function tenant(before: Reply, after: Reply, mutation = accepted): void {
+  const replies = [before, mutation, after];
+  dynamicResponse("api_preempt_proxy_post_graphql", () => {
+    return replies.shift() ?? { status: 400, body: {} };
   });
 }
+const region = ["--region", "us-1", "--allow-unknown-origin"];
+const member = "synthetic-traffic-exclusion-member";
+function assertScopedRecovery(output: Record<string, unknown>): void {
+  const help = (output.help as string[]).join("\n");
+  const suggestion = (output.help as string[]).find((line) =>
+    line.includes("`falcon-axi identity graphql --query "),
+  );
+  assert.ok(suggestion, help);
+  assert.match(suggestion, /--region '?us-1'?/);
+  assert.ok(suggestion.includes(`--config '${config}'`), suggestion);
+  assert.match(suggestion, /--profile '?ops'?/);
+  assert.match(suggestion, /--allow-unknown-origin/);
+  assert.match(help, /Supply the same tenant selection/);
+  assert.ok(!JSON.stringify(output).includes(member));
+}
 
-test("identity traffic-exclusion remove previews the fixed mutation without reaching the transport", async () => {
+test("S13 identity traffic-exclusion remove previews the fixed mutation without reaching the transport", async () => {
   const result = await run(args("ops", ips));
   assert.equal(result.code, 0, result.stdout);
   const preview = value(result.stdout).preview as Record<string, unknown>;
@@ -110,17 +139,14 @@ test("identity traffic-exclusion remove previews the fixed mutation without reac
     query: string;
     variables: { input: { ipList: string[] } };
   };
-  assert.match(
-    body.query,
-    /^mutation RemoveTrafficInspectionExclusions\(\$input: IpList!\) \{\s+removeFromTrafficInspectionExclusionList\(input: \$input\)/,
-  );
+  assert.equal(documentOf(body), removeDocument);
   assert.deepEqual(body.variables, {
     input: { ipList: ["192.0.2.10", "2001:db8::1"] },
   });
   assert.equal(wire.length, 0);
 });
 
-test("identity traffic-exclusion remove sends nothing for a missing or wrong confirm", async () => {
+test("S13 identity traffic-exclusion remove sends nothing for a missing or wrong confirm", async () => {
   const missing = await run(args("ops", ips, "--execute"));
   assert.equal(missing.code, 2, missing.stdout);
   assert.equal(value(missing.stdout).code, "VALIDATION_ERROR");
@@ -138,14 +164,14 @@ test("identity traffic-exclusion remove sends nothing for a missing or wrong con
   assert.equal(wire.length, 0);
 });
 
-test("identity traffic-exclusion remove rejects confirm without execute before any request", async () => {
+test("S13 identity traffic-exclusion remove rejects confirm without execute before any request", async () => {
   const result = await run(args("ops", ips, "--confirm", "previewed"));
   assert.equal(result.code, 2, result.stdout);
   assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
   assert.equal(wire.length, 0);
 });
 
-test("identity traffic-exclusion remove never executes under FALCON_AXI_READ_ONLY but still previews", async () => {
+test("S13 identity traffic-exclusion remove never executes under FALCON_AXI_READ_ONLY but still previews", async () => {
   const confirm = await confirmValue();
   const refused = await run(
     args("ops", ips, "--execute", "--confirm", confirm),
@@ -155,49 +181,72 @@ test("identity traffic-exclusion remove never executes under FALCON_AXI_READ_ONL
   );
   assert.equal(refused.code, 1, refused.stdout);
   assert.equal(value(refused.stdout).code, "READ_ONLY_VIOLATION");
-  reset();
+  assert.equal(wire.length, 0);
   const preview = await run(args("ops", ips), { FALCON_AXI_READ_ONLY: "1" });
   assert.equal(preview.code, 0, preview.stdout);
   assert.equal(wire.length, 0);
 });
 
-test("identity traffic-exclusion remove reads, sends one mutation, re-reads and journals the write", async () => {
+test("S13 identity traffic-exclusion remove reads, sends one mutation, re-reads and journals the write", async () => {
   const env = await state();
-  const confirm = await confirmValue();
+  const list = "192.0.2.10,2001:0DB8:0:0:0:0:0:1,192.0.2.11";
+  const confirm = await confirmValue(list, ...region, "--member-cid", member);
+  const before = {
+    ip: "192.0.2.10",
+    status: "ACTIVE",
+    protocol: "TCP",
+    port: 443,
+  };
+  const ipv6 = {
+    ip: "2001:db8::1",
+    status: "ACTIVE",
+    protocol: null,
+    port: null,
+  };
+  const unrelated = { ...before, ip: "192.0.2.99" };
   tenant(
-    [
-      { ip: "192.0.2.10", status: "ACTIVE" },
-      { ip: "192.0.2.99", status: "ACTIVE" },
-    ],
-    [
-      { ip: "192.0.2.10", status: "PENDING_REMOVE" },
-      { ip: "192.0.2.99", status: "ACTIVE" },
-    ],
+    snapshot(before, ipv6, unrelated),
+    snapshot({ ...ipv6, status: "PENDING_REMOVE" }, unrelated),
   );
   const result = await run(
-    args("ops", ips, "--execute", "--confirm", confirm),
+    args(
+      "ops",
+      list,
+      ...region,
+      "--member-cid",
+      member,
+      "--execute",
+      "--confirm",
+      confirm,
+    ),
     env,
   );
   assert.equal(result.code, 0, result.stdout);
   const sent = requests().map(
     (request) => JSON.parse(request.body) as Record<string, unknown>,
   );
-  assert.deepEqual(sent.map(mutating), [false, true, false]);
-  assert.ok(requests().every((request) => request.url === route));
-  assert.deepEqual(sent[1]!.variables, {
-    input: { ipList: ["192.0.2.10", "2001:db8::1"] },
-  });
+  assert.deepEqual(documentsSent(), [
+    readDocument,
+    removeDocument,
+    readDocument,
+  ]);
+  assert.ok(
+    requests().every(
+      (request) => request.method === "POST" && request.url === route,
+    ),
+  );
+  assert.deepEqual(
+    sent.map((body) => body.variables),
+    [{}, { input: { ipList: list.split(",") } }, {}],
+  );
   const output = value(result.stdout);
   assert.equal(output.status, 200);
-  assert.deepEqual(output.before, [
-    { ip: "192.0.2.10", status: "ACTIVE", protocol: null, port: null },
-  ]);
-  assert.deepEqual(output.after, [
-    { ip: "192.0.2.10", status: "PENDING_REMOVE", protocol: null, port: null },
-  ]);
+  assert.deepEqual(output.before, [before, ipv6]);
+  assert.deepEqual(output.after, [{ ...ipv6, status: "PENDING_REMOVE" }]);
   const help = (output.help as string[]).join("\n");
-  assert.match(help, /before the removal: 2001:db8::1/);
+  assert.match(help, /before the removal: 192\.0\.2\.11$/m);
   assert.match(help, /PENDING_REMOVE means Falcon accepted the removal/);
+  assertScopedRecovery(output);
   const records = await journal(env);
   assert.deepEqual(
     records.map((record) => [record.phase, record.outcome]),
@@ -206,27 +255,77 @@ test("identity traffic-exclusion remove reads, sends one mutation, re-reads and 
       ["outcome", "responded"],
     ],
   );
+  assert.ok(records.every((record) => record.path === route));
 });
 
-test("identity traffic-exclusion remove reports a GraphQL error answer as a failed write", async () => {
+for (const body of [
+  { errors: [{ message: "synthetic failure" }] },
+  { data: {} },
+  { data: { removeFromTrafficInspectionExclusionList: {} } },
+])
+  test(`S13 identity traffic-exclusion remove rejects mutation acknowledgement ${JSON.stringify(body)}`, async () => {
+    const env = await state();
+    const selectors = [...region, "--member-cid", member];
+    const confirm = await confirmValue(ips, ...selectors);
+    tenant(snapshot(), snapshot(), { status: 200, body });
+    const result = await run(
+      args("ops", ips, ...selectors, "--execute", "--confirm", confirm),
+      env,
+    );
+    assert.equal(result.code, 1, result.stdout);
+    const output = value(result.stdout);
+    assert.equal(output.code, "UPSTREAM_ERROR");
+    assertScopedRecovery(output);
+    assert.deepEqual(documentsSent(), [readDocument, removeDocument]);
+    const records = await journal(env);
+    assert.equal(records[1]!.outcome, "responded");
+  });
+
+test("S13 identity traffic-exclusion remove stops before writing if a selected snapshot field is missing", async () => {
   const env = await state();
   const confirm = await confirmValue();
-  tenant([{ ip: "192.0.2.10", status: "ACTIVE" }], [], {
-    status: 200,
-    body: { errors: [{ message: "synthetic failure" }] },
-  });
+  tenant(
+    snapshot({ ip: "192.0.2.10", status: "ACTIVE", protocol: null }),
+    snapshot(),
+  );
   const result = await run(
     args("ops", ips, "--execute", "--confirm", confirm),
     env,
   );
   assert.equal(result.code, 1, result.stdout);
   assert.equal(value(result.stdout).code, "UPSTREAM_ERROR");
-  assert.equal(requests().length, 2);
-  const records = await journal(env);
-  assert.equal(records[1]!.outcome, "responded");
+  assert.deepEqual(documentsSent(), [readDocument]);
+  assert.equal((await journal(env))[1]!.outcome, "not_sent");
 });
 
-test("identity traffic-exclusion remove sends no mutation when the first read is refused", async () => {
+test("S13 identity traffic-exclusion remove keeps the successful write when the final snapshot is malformed", async () => {
+  const env = await state();
+  const selectors = [...region, "--member-cid", member];
+  const confirm = await confirmValue(ips, ...selectors);
+  tenant(snapshot(), snapshot({}));
+  const result = await run(
+    args("ops", ips, ...selectors, "--execute", "--confirm", confirm),
+    env,
+  );
+  assert.equal(result.code, 0, result.stdout);
+  const output = value(result.stdout);
+  assert.equal(output.status, 200);
+  assert.deepEqual(output.before, []);
+  assert.equal(output.after, undefined);
+  assert.match(
+    (output.help as string[]).join("\n"),
+    /list could not be re-read/,
+  );
+  assertScopedRecovery(output);
+  assert.deepEqual(documentsSent(), [
+    readDocument,
+    removeDocument,
+    readDocument,
+  ]);
+  assert.equal((await journal(env))[1]!.outcome, "responded");
+});
+
+test("S13 identity traffic-exclusion remove sends no mutation when the first read is refused", async () => {
   const env = await state();
   const confirm = await confirmValue();
   dynamicResponse("api_preempt_proxy_post_graphql", () => ({
@@ -239,12 +338,7 @@ test("identity traffic-exclusion remove sends no mutation when the first read is
   );
   assert.equal(result.code, 1, result.stdout);
   assert.equal(value(result.stdout).code, "SCOPE_DENIED");
-  assert.ok(
-    requests().every(
-      (request) =>
-        !mutating(JSON.parse(request.body) as Record<string, unknown>),
-    ),
-  );
+  assert.deepEqual(documentsSent(), [readDocument]);
   const records = await journal(env);
   assert.deepEqual(
     records.map((record) => record.outcome),
@@ -260,19 +354,21 @@ for (const list of [
   "192.0.2.010",
   " 192.0.2.10",
   "192.0.2.10,192.0.2.10",
+  "2001:0DB8::1,2001:db8:0:0:0:0:0:1",
+  "::ffff:192.0.2.10,::ffff:c000:20a",
   "192.0.2.10,",
   "fe80::1%eth0",
   "example.com",
   Array.from({ length: 101 }, (_, index) => `192.0.2.${index}`).join(","),
 ])
-  test(`identity traffic-exclusion remove refuses the address list ${JSON.stringify(list.slice(0, 40))} before any request`, async () => {
+  test(`S13 identity traffic-exclusion remove refuses the address list ${JSON.stringify(list.slice(0, 40))} before any request`, async () => {
     const preview = await run(args("ops", list));
     assert.equal(preview.code, 2, preview.stdout);
     assert.equal(value(preview.stdout).code, "VALIDATION_ERROR");
     assert.equal(wire.length, 0);
   });
 
-test("identity traffic-exclusion remove sends nothing for a profile that did not opt in", async () => {
+test("S13 identity traffic-exclusion remove sends nothing for a profile that did not opt in", async () => {
   for (const profile of ["reader", "ruleOnly"]) {
     const result = await run(args(profile, ips));
     assert.equal(result.code, 1, result.stdout);
@@ -281,7 +377,7 @@ test("identity traffic-exclusion remove sends nothing for a profile that did not
   assert.equal(wire.length, 0);
 });
 
-test("identity graphql still refuses the traffic inspection exclusion mutation", async () => {
+test("S13 identity graphql still refuses the traffic inspection exclusion mutation", async () => {
   const result = await run([
     "identity",
     "graphql",
@@ -290,5 +386,5 @@ test("identity graphql still refuses the traffic inspection exclusion mutation",
   ]);
   assert.equal(result.code, 1, result.stdout);
   assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
-  assert.equal(requests().length, 0);
+  assert.equal(wire.length, 0);
 });
