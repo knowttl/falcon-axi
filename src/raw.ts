@@ -237,6 +237,7 @@ function redactQueryPairs(query: string): string {
 function failure(
   response: Response,
   reconcileHelp?: readonly string[],
+  internalErrorHelp?: readonly string[],
 ): CliError {
   const { status } = response;
   const body = responseBody(response);
@@ -287,7 +288,7 @@ function failure(
               : [
                   "UPSTREAM_ERROR",
                   "Falcon rejected or could not answer the request",
-                  [
+                  (status === 500 ? internalErrorHelp : undefined) ?? [
                     "Check the path, query and body against CrowdStrike's API reference",
                   ],
                 ];
@@ -512,7 +513,11 @@ export async function runGatedWrite(input: {
         { status: response.status },
       );
     if (response.status < 200 || response.status >= 300)
-      throw failure(response, reconcileHelp);
+      throw failure(
+        response,
+        reconcileHelp,
+        input.reconcileSuggestion ? reconcileHelp : undefined,
+      );
     const extra = input.after
       ? await input.after(session, response, snapshot)
       : { fields: {}, help: [] };

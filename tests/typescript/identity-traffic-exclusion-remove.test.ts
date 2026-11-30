@@ -315,6 +315,13 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
 
     for (const [name, reply, code, outcome, status] of [
       [
+        "500",
+        { status: 500, body: { errors: [{ message: "internal error" }] } },
+        "UPSTREAM_ERROR",
+        "responded",
+        500,
+      ],
+      [
         "503",
         { status: 503, body: { errors: [{ message: "unavailable" }] } },
         "UPSTREAM_UNAVAILABLE",
@@ -343,6 +350,7 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         assert.equal(result.code, 1, result.stdout);
         const output = value(result.stdout);
         assert.equal(output.code, code);
+        assert.equal(output.upstream_status, status);
         assertScopedRecovery(output);
         assert.deepEqual(documentsSent(), [readDocument, removeDocument]);
         const records = await journal(env);
