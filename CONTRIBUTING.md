@@ -20,7 +20,7 @@ See the [build and offline verification instructions](docs/design/v1-typescript.
 ## Tests and fixtures
 
 Response fixtures are wholly synthetic and carry provenance headers.
-Installed-artifact tests use loopback-only namespaces or inherited kernel socket denial, so their synthetic delivery cannot contact Falcon.
+See the [native and Artium isolation rules](docs/design/v1-typescript.md#build-and-offline-verification) before running installed-artifact tests.
 Never commit credentials, tenant identifiers, captured responses, or personal data.
 The released package contains no recorded transport or test-origin selector.
 

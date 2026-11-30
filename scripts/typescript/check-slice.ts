@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { rtrCoverage } from "./rtr-coverage.js";
 import { finalCoverage } from "./final-coverage.js";
+import { runNodeInNetns } from "./netns.js";
 
 const args = process.argv.slice(2);
 const selections = new Map<string, string>();
@@ -110,39 +112,7 @@ if (complete) {
   }
 }
 const installation = complete || slice === "S12";
-const restricted = rtr || installation;
-if (!restricted && !process.env.FALCON_TEST_NAMESPACED) {
-  const result = spawnSync(
-    "unshare",
-    [
-      "--user",
-      "--map-root-user",
-      "--net",
-      "--mount",
-      process.execPath,
-      fileURLToPath(import.meta.url),
-      ...args,
-    ],
-    {
-      stdio: "inherit",
-      env: { ...process.env, FALCON_TEST_NAMESPACED: "1" },
-    },
-  );
-  if (result.status !== 0)
-    reportFailure(result.error ? "unshare" : "namespaced slice", result);
-  process.exit(result.status ?? 1);
-}
-// Ordinary-read checks use loopback in a network namespace; RTR retains real inode ownership.
-if (!restricted) {
-  const network = spawnSync("/usr/sbin/ip", ["link", "set", "lo", "up"], {
-    encoding: "utf8",
-  });
-  if (network.status !== 0) {
-    if (network.stderr) process.stderr.write(network.stderr);
-    reportFailure("/usr/sbin/ip link set lo up", network);
-    process.exit(1);
-  }
-}
+const netnsTier = !rtr && !installation;
 const tests = [
   fileURLToPath(
     new URL(
@@ -152,32 +122,70 @@ const tests = [
   ),
 ];
 const deny = join(evidence, "network-deny");
-if (restricted) {
-  const compile = spawnSync(
-    "/usr/bin/gcc",
-    [
-      "-B/usr/bin/",
-      "-Wall",
-      "-Wextra",
-      "-Werror",
-      "-o",
-      deny,
-      fileURLToPath(
-        new URL("../../../tests/typescript/network-deny.c", import.meta.url),
-      ),
-    ],
-    { stdio: "inherit" },
-  );
-  if (compile.status !== 0) {
-    reportFailure("/usr/bin/gcc network-deny build", compile);
-    process.exit(1);
-  }
+const compile = spawnSync(
+  "/usr/bin/gcc",
+  [
+    "-B/usr/bin/",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-o",
+    deny,
+    fileURLToPath(
+      new URL("../../../tests/typescript/network-deny.c", import.meta.url),
+    ),
+  ],
+  { stdio: "inherit" },
+);
+if (compile.status !== 0) {
+  reportFailure("/usr/bin/gcc network-deny build", compile);
+  process.exit(1);
 }
 const results: Record<string, unknown>[] = [];
+function recordTap(
+  name: string,
+  result: SpawnSyncReturns<string>,
+  strict: boolean,
+): boolean {
+  process.stdout.write(result.stdout ?? "");
+  process.stderr.write(result.stderr ?? "");
+  const count = (field: string): number =>
+    Number(
+      new RegExp(`^# ${field} (\\d+)$`, "m").exec(result.stdout ?? "")?.[1] ??
+        0,
+    );
+  const expected = count("tests");
+  results.push({
+    path: name,
+    expected,
+    executed: count("pass") + count("fail"),
+    passed: count("pass"),
+    failed: count("fail"),
+    skipped: count("skipped"),
+    pending: count("todo") + count("cancelled"),
+    exit: result.status,
+  });
+  writeFileSync(join(evidence, `${name}.tap`), result.stdout ?? "", {
+    mode: 0o600,
+  });
+  if (
+    result.status === 0 &&
+    expected !== 0 &&
+    count("fail") === 0 &&
+    count("pass") + count("skipped") === expected &&
+    (!strict || count("skipped") === 0)
+  )
+    return true;
+  if (result.status === 0)
+    console.error(`${slice}: ${name} TAP validation failed (invalid totals)`);
+  else reportFailure(`${name} TAP tests`, result);
+  process.exitCode = result.status || 1;
+  return false;
+}
 for (const path of paths!.split(",")) {
-  const nativeRtr = restricted && path === "native";
+  const denied = path === "native";
   let primitives = "";
-  if (nativeRtr && rtr) {
+  if (denied && rtr) {
     const probe = spawnSync(
       process.execPath,
       [
@@ -203,9 +211,9 @@ for (const path of paths!.split(",")) {
     }
   }
   const result = spawnSync(
-    nativeRtr ? deny : process.execPath,
+    denied ? deny : process.execPath,
     [
-      ...(nativeRtr ? [process.execPath] : []),
+      ...(denied ? [process.execPath] : []),
       "--test",
       "--test-reporter=tap",
       ...(rtr ? ["--test-name-pattern=S11"] : []),
@@ -242,44 +250,40 @@ for (const path of paths!.split(",")) {
         ...process.env,
         S01_ACTIVE_PATH: path,
         S01_EVIDENCE_DIR: evidence,
-        ...(restricted
-          ? { S11_SOCKET_DELIVERY: "1", S11_DENY_LAUNCHER: deny }
-          : {}),
-        ...(installation ? { S12_INSTALL_CHECK: "1" } : {}),
+        S11_SOCKET_DELIVERY: "1",
+        S11_DENY_LAUNCHER: deny,
       },
     },
   );
-  process.stdout.write(result.stdout ?? "");
-  process.stderr.write(result.stderr ?? "");
-  const count = (name: string): number =>
-    Number(
-      new RegExp(`^# ${name} (\\d+)$`, "m").exec(result.stdout ?? "")?.[1] ?? 0,
+  if (!recordTap(path, result, false)) break;
+  if (netnsTier && path === "native") {
+    const tier = runNodeInNetns(
+      [
+        "--test",
+        "--test-reporter=tap",
+        "--test-name-pattern=^netns ",
+        fileURLToPath(
+          new URL("../../tests/typescript/netns.test.js", import.meta.url),
+        ),
+      ],
+      { S01_ACTIVE_PATH: path },
     );
-  const expected = count("tests");
-  results.push({
-    path,
-    expected,
-    executed: count("pass") + count("fail"),
-    passed: count("pass"),
-    failed: count("fail"),
-    skipped: count("skipped"),
-    pending: count("todo") + count("cancelled"),
-    exit: result.status,
-  });
-  writeFileSync(join(evidence, `${path}.tap`), result.stdout ?? "", {
-    mode: 0o600,
-  });
-  if (
-    result.status !== 0 ||
-    expected === 0 ||
-    count("fail") !== 0 ||
-    count("pass") + count("skipped") !== expected
-  ) {
-    if (result.status === 0)
-      console.error(`${slice}: ${path} TAP validation failed (invalid totals)`);
-    else reportFailure(`${path} TAP tests`, result);
-    process.exitCode = result.status || 1;
-    break;
+    if ("unavailable" in tier) {
+      if (process.env.FALCON_NETNS_REQUIRED === "1") {
+        console.error(
+          `${slice}: netns tier failed (required but unavailable: ${tier.unavailable})`,
+        );
+        process.exitCode = 1;
+        break;
+      }
+      console.error(
+        `${slice}: netns tier skipped (no loopback-only network namespace: ${tier.unavailable})`,
+      );
+      results.push({ path: `${path}-netns`, skipped: tier.unavailable });
+    } else {
+      console.error(`${slice}: netns tier running under ${tier.mechanism}`);
+      if (!recordTap(`${path}-netns`, tier.result, true)) break;
+    }
   }
   if (rtr) {
     writeFileSync(

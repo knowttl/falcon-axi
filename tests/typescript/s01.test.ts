@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test, before, after } from "node:test";
 import { createServer } from "node:https";
-import { createServer as tcpServer, connect } from "node:net";
-import { createServer as proxyServer } from "node:http";
+import { connect } from "node:net";
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import {
@@ -36,7 +35,7 @@ export let directory: string;
 export let executable: string;
 let ca: string;
 export let config: string;
-let port: number;
+export let port: number;
 let socketPath: string | undefined;
 const sockets = new Set<Duplex>();
 export const wire: {
@@ -481,7 +480,7 @@ export async function run(
     );
   return { code, signal, stdout, stderr, elapsed: performance.now() - start };
 }
-function assertRead(result: RunResult): void {
+export function assertRead(result: RunResult): void {
   assert.equal(result.code, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /^count: 2 of 3 total\n/);
   assert.match(
@@ -504,9 +503,7 @@ function assertRead(result: RunResult): void {
 before(async () => {
   directory = await mkdtemp(
     join(
-      process.env.S12_INSTALL_CHECK && process.platform !== "win32"
-        ? "/var/tmp"
-        : tmpdir(),
+      process.platform === "win32" ? tmpdir() : "/var/tmp",
       "falcon-s01-installed ",
     ),
   );
@@ -1537,44 +1534,138 @@ test("TLS hostname rejection remains active at the synthetic connection boundary
   assert.match(result.stdout, /code: TLS_UNTRUSTED/);
   assert.equal(wire.length, 0);
 });
-test("TCP/TLS stall respects inherited budget and settles", async () => {
-  reset();
-  const baseline = await run(["auth", "status"]);
-  assert.equal(baseline.code, 0, baseline.stdout);
-  reset();
-  const stalled = tcpServer((socket) => {
-    sockets.add(socket);
-    socket.once("close", () => sockets.delete(socket));
-  });
-  await new Promise<void>((resolve) => stalled.listen(0, "127.0.0.1", resolve));
-  const address = stalled.address();
-  assert.ok(address && typeof address === "object");
-  try {
-    const result = await run(
-      ["search", "status", "synthetic-job", "--wait", "1"],
-      { S01_DELIVERY_PORT: String(address.port) },
-    );
-    assert.match(result.stdout, /code: WAIT_TIMEOUT/);
-    assert.ok(
-      result.elapsed - baseline.elapsed < 1600,
-      `invocation settled at ${result.elapsed} ms; startup baseline ${baseline.elapsed} ms`,
-    );
-    assert.equal(wire.length, 0);
-  } finally {
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((resolve) => stalled.close(() => resolve()));
-  }
-});
-test("outbound network denial is enforced by the process namespace", async () => {
-  const error = await new Promise<Error & { code?: string }>((resolve) => {
-    const socket = connect({ host: "192.0.2.1", port: 443 });
+export async function outboundErrors(): Promise<string[]> {
+  const script = [
+    "const report = (outcome) => { process.stdout.write(outcome); process.exit(); };",
+    'require("node:net").connect({ host: "192.0.2.1", port: 443, timeout: 5000 })',
+    '  .once("connect", () => report("connected"))',
+    '  .once("timeout", () => report("timeout"))',
+    '  .once("error", (error) => report(error.code ?? error.message));',
+  ].join("\n");
+  const inProcess = await new Promise<string>((resolve) => {
+    const socket = connect({ host: "192.0.2.1", port: 443, timeout: 5000 });
     socket.once("connect", () => {
       socket.destroy();
-      throw new Error("External network unexpectedly reachable");
+      resolve("connected");
     });
-    socket.once("error", resolve);
+    socket.once("timeout", () => {
+      socket.destroy();
+      resolve("timeout");
+    });
+    socket.once("error", (error: Error & { code?: string }) =>
+      resolve(error.code ?? error.message),
+    );
   });
-  assert.equal(error.code, "ENETUNREACH");
+  const child = spawnSync(process.execPath, ["-e", script], {
+    env: {},
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  return [inProcess, child.stdout];
+}
+async function ipSocketOutcomes(): Promise<string[]> {
+  const { createSocket } = await import("node:dgram");
+  return Promise.all(
+    (
+      [
+        ["udp4", "127.0.0.1"],
+        ["udp6", "::1"],
+      ] as const
+    ).map(
+      ([type, address]) =>
+        new Promise<string>((resolve) => {
+          const socket = createSocket(type);
+          socket.once("error", (error: NodeJS.ErrnoException) => {
+            socket.close();
+            resolve(error.code ?? error.message);
+          });
+          socket.bind(0, address, () => {
+            socket.close();
+            resolve("bound");
+          });
+        }),
+    ),
+  );
+}
+if (process.env.S01_ACTIVE_PATH !== "artium")
+  test("IP socket creation is denied by the inherited seccomp filter, including env-stripped children", async () => {
+    const child = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        `(${ipSocketOutcomes.toString()})().then((outcomes) => console.log(JSON.stringify(outcomes)));`,
+      ],
+      { env: {}, encoding: "utf8", timeout: 10000 },
+    );
+    assert.equal(child.status, 0, child.stderr);
+    assert.deepEqual(await ipSocketOutcomes(), ["EPERM", "EPERM"]);
+    assert.deepEqual(JSON.parse(child.stdout), ["EPERM", "EPERM"]);
+  });
+test("DNS resolution settles within the inherited invocation budget when the resolver never answers", async () => {
+  const resolverDirectory = await mkdtemp(
+    join(tmpdir(), "falcon-dns-settlement-"),
+  );
+  try {
+    await copyFile(
+      fileURLToPath(
+        new URL("../../src/transport/resolver.js", import.meta.url),
+      ),
+      join(resolverDirectory, "resolver.js"),
+    );
+    await writeFile(
+      join(resolverDirectory, "package.json"),
+      '{"type":"module"}\n',
+    );
+    await writeFile(
+      join(resolverDirectory, "dns-worker.js"),
+      'import { writeFileSync } from "node:fs";\nwriteFileSync(new URL("./worker.pid", import.meta.url), String(process.pid));\nsetTimeout(() => {}, 5000);\n',
+    );
+    await writeFile(
+      join(resolverDirectory, "driver.js"),
+      [
+        'import { readFileSync, writeSync } from "node:fs";',
+        'import { createLookup } from "./resolver.js";',
+        "const started = performance.now();",
+        "const resolver = createLookup(new AbortController().signal, AbortSignal.timeout(1000));",
+        'resolver.lookup("api.crowdstrike.com", {}, (error) => {',
+        '  const pid = Number(readFileSync(new URL("./worker.pid", import.meta.url), "utf8"));',
+        "  let workerAlive = true;",
+        "  try { process.kill(pid, 0); } catch { workerAlive = false; }",
+        '  writeSync(1, JSON.stringify({ error: error?.message, failedMs: performance.now() - started, workerAlive }) + "\\n");',
+        "});",
+        'process.on("exit", () => writeSync(1, JSON.stringify({ settledMs: performance.now() - started }) + "\\n"));',
+        "",
+      ].join("\n"),
+    );
+    const result = spawnSync(
+      process.execPath,
+      [join(resolverDirectory, "driver.js")],
+      { encoding: "utf8", timeout: 10000 },
+    );
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.stderr, "");
+    const [failure, settlement] = result.stdout
+      .trim()
+      .split("\n")
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            error?: string;
+            failedMs: number;
+            workerAlive: boolean;
+            settledMs: number;
+          },
+      );
+    assert.equal(failure?.error, "System name resolution failed");
+    assert.equal(failure?.workerAlive, false);
+    assert.ok(failure!.failedMs >= 1000, `failed at ${failure!.failedMs} ms`);
+    assert.ok(
+      settlement!.settledMs < 1600,
+      `settled at ${settlement!.settledMs} ms`,
+    );
+  } finally {
+    await rm(resolverDirectory, { recursive: true, force: true });
+  }
 });
 for (const status of [500, 502, 503, 504])
   test(`OAuth ${status} ignores the rate-limit timestamp`, async () => {
@@ -1665,57 +1756,3 @@ test("cancellation during retry backoff cannot send again", async () => {
   if (!hosted) assert.match(result.stdout, /code: WAIT_TIMEOUT/);
   assert.equal(wire.length, 1);
 });
-if (process.env.S01_ACTIVE_PATH !== "artium")
-  test("HTTP proxy uses CONNECT and carries the read only inside verified TLS", async () => {
-    reset();
-    let connects = 0;
-    let tunneledBytes = 0;
-    const proxy = proxyServer((_request, response) => {
-      response.writeHead(500);
-      response.end();
-    });
-    proxy.on("connect", (request, socket, head) => {
-      assert.equal(request.url, "api.crowdstrike.com:443");
-      assert.equal(head.length, 0);
-      connects++;
-      const upstream = connect(port, "127.0.0.1", () => {
-        socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
-        socket.pipe(upstream);
-        upstream.pipe(socket);
-      });
-      socket.on("data", (chunk: Buffer) => {
-        tunneledBytes += chunk.length;
-      });
-      socket.on("error", () => upstream.destroy());
-      upstream.on("error", () => socket.destroy());
-      socket.once("close", () => upstream.destroy());
-      upstream.once("close", () => socket.destroy());
-    });
-    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
-    const address = proxy.address();
-    assert.ok(address && typeof address === "object");
-    try {
-      assertRead(
-        await run([], {
-          FALCON_AXI_PROXY_URL: `http://127.0.0.1:${address.port}`,
-        }),
-      );
-      assert.equal(connects, 3);
-      assert.ok(tunneledBytes > 0);
-    } finally {
-      await new Promise<void>((resolve) => proxy.close(() => resolve()));
-    }
-  });
-
-if (process.env.S01_ACTIVE_PATH !== "artium")
-  test("DNS resolution settles within the inherited invocation budget", () => {
-    const probe = fileURLToPath(
-      new URL("./dns-deadline-probe.js", import.meta.url),
-    );
-    const result = spawnSync(
-      "unshare",
-      ["--mount", process.execPath, probe, executable],
-      { encoding: "utf8" },
-    );
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-  });
