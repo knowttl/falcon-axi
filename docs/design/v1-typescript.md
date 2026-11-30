@@ -1,7 +1,6 @@
 # TypeScript implementation
 
 The [approved settlement amendment](s01-primitive-amendment.md#dns-deadline-settlement) owns the DNS resolver and process settlement contract.
-The installed-artifact regression runs in the netns tier against a three-second local DNS blackhole and requires WAIT_TIMEOUT and process settlement within the inherited one-second budget plus startup allowance.
 
 This tree prepares the reviewed Node 24 TypeScript cutover; the Python implementation is preserved in release history rather than shipped alongside it.
 The package provides the `falcon-axi` and `falcon-axi-hook` executables.
@@ -67,16 +66,25 @@ The GraphQL parser is the runtime dependency `graphql` 16.13.1.
 It verifies the fixed documents' operation, root and variable contracts and decides which `identity graphql` documents may be sent.
 The response-diagnostic replacements exercise bounded shapes at the candidate's validation boundary; Python validator-library issue annotations have no runtime producer in the hand-validated candidate.
 The installed check packs an explicit compiled-source allowlist, installs outside the checkout and executes the npm bin from a directory containing spaces.
-The native path for every slice runs its tests under the inherited Linux seccomp IP socket deny with Unix-socket delivery, so the installed CLI, the env-stripped resolver child, npm and tar cannot open an IPv4 or IPv6 socket.
-A canary requires IPv4 and IPv6 loopback socket binds to fail with EPERM in the test process and in an env-stripped child.
-The resolver settlement contract is also proved there with a resolver worker that never answers: the lookup fails at the budget, the worker is gone, and the process settles in under 1.6 seconds.
-The optional Artium path runs without kernel isolation in every slice.
-The native S01-S10 slices then run a netns tier for the TCP/TLS stall, the HTTP proxy CONNECT path, and the installed read against a three-second local DNS blackhole.
-The tier uses `unshare` when unprivileged user namespaces are allowed, otherwise `docker run --network none` with the image built from `scripts/netns.Dockerfile`, and otherwise prints a named skip that states the reason.
-Inside the tier only loopback exists, `/etc/resolv.conf` points at the local blackhole, and an actual external connect is required to fail with ENETUNREACH.
-The `unshare` setup masks the host resolver sockets.
-`FALCON_NETNS_REQUIRED=1` turns the skip into a failure; the pipeline Test command sets it, so the tier is mandatory there.
+On POSIX, the shared harness always installs under `/var/tmp` so the S12 setup checks can use a durable prefix.
+The native Node suite for every slice runs under the inherited Linux seccomp IP socket deny with Unix-socket delivery, so the installed CLI, the env-stripped resolver child, npm and tar cannot open an IPv4 or IPv6 socket.
 The seccomp filter requires x86_64 Linux and `/usr/bin/gcc`.
+A canary requires IPv4 and IPv6 loopback socket binds to fail with EPERM in the test process and in an env-stripped child.
+A portable regression uses a resolver worker that never answers and checks that lookup fails at the one-second deadline, the worker has exited, and the driver reaches its exit event in under 1.6 seconds from just before creating the resolver.
+
+The runner launches a separate network namespace tier after a successful native S01-S10 suite.
+`verify` reaches it once through S13's S10 prerequisite.
+It first tries `unshare` with user, network and mount namespaces, brings up loopback, and masks the host systemd-resolved and nscd socket directories when present.
+If that setup is unavailable, it tries Docker `--network none` with the image from `scripts/netns.Dockerfile`, the invoking UID and GID, and read-only mounts for the checkout and resolver configuration.
+A cold Docker cache requires an image build, which may fetch the pinned base image and Node archive and install dependencies inside the image.
+If the `unshare` setup fails and Docker cannot start the container, the runner prints a named skip with the reason.
+`FALCON_NETNS_REQUIRED=1` makes that condition a failure, and the pipeline Test command sets it.
+
+The namespace canary requires an external IP connect to fail with ENETUNREACH in the test process and in an env-stripped child.
+The TCP/TLS stall check requires the listener to receive a TLS ClientHello before the invocation times out, and the HTTP proxy check exercises CONNECT with a successful tunneled TLS read.
+The installed-artifact DNS check uses `/etc/resolv.conf` pointing to a loopback blackhole with a three-second resolver timeout.
+It requires the blackhole to receive a query and the CLI to report WAIT_TIMEOUT and exit in under 1.6 seconds with an inherited one-second budget.
+
 Synthetic TLS delivery is injected only by the unpackaged test launcher after production origin and operation checks.
 The CLI contains no fake-origin flag, config field, environment selector or recorded transport.
 The separate compiled primitive gate also requires `cc` to build its test-only network-denial launcher and fault-injection library.
@@ -84,6 +92,7 @@ The separate compiled primitive gate also requires `cc` to build its test-only n
 The optional hosted path requires a separately built frozen local Artium fixture containing the candidate's host delta.
 Set `S01_ARTIUM_ROOT` to that fixture and run `corepack pnpm run check:slice --slice S13 --paths native,artium --offline`.
 Missing fixtures and unknown or empty selections fail.
+For every slice, the runner launches the Artium test process without an inherited seccomp filter or a network namespace.
 The host delta launches the candidate with its Node runtime rather than either Python launch condition, retaining Node heap limits and the existing termination grace.
 The real client, server, public credential API, private profile writer and runner execute the same installed artifact.
 The configured no-mistakes test deliberately requires only the native offline path.

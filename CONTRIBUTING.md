@@ -20,10 +20,7 @@ See the [build and offline verification instructions](docs/design/v1-typescript.
 ## Tests and fixtures
 
 Response fixtures are wholly synthetic and carry provenance headers.
-Native installed-artifact tests use loopback-only namespaces or inherited kernel socket denial, so their synthetic delivery cannot contact Falcon.
-The optional Artium path runs without kernel isolation in every slice.
-Native checks that need real loopback TCP or DNS run in a netns tier through `unshare` or Docker `--network none`.
-If neither mechanism is available, the runner prints a named skip with the reason, and the pipeline Test command treats that skip as a failure.
+See the [native and Artium isolation rules](docs/design/v1-typescript.md#build-and-offline-verification) before running installed-artifact tests.
 Never commit credentials, tenant identifiers, captured responses, or personal data.
 The released package contains no recorded transport or test-origin selector.
 
