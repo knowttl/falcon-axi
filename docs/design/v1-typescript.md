@@ -74,6 +74,7 @@ The optional Artium path runs without kernel isolation in every slice.
 The native S01-S10 slices then run a netns tier for the TCP/TLS stall, the HTTP proxy CONNECT path, and the installed read against a three-second local DNS blackhole.
 The tier uses `unshare` when unprivileged user namespaces are allowed, otherwise `docker run --network none` with the image built from `scripts/netns.Dockerfile`, and otherwise prints a named skip that states the reason.
 Inside the tier only loopback exists, `/etc/resolv.conf` points at the local blackhole, and an actual external connect is required to fail with ENETUNREACH.
+The `unshare` setup masks the host resolver sockets.
 `FALCON_NETNS_REQUIRED=1` turns the skip into a failure; the pipeline Test command sets it, so the tier is mandatory there.
 The seccomp filter requires x86_64 Linux and `/usr/bin/gcc`.
 Synthetic TLS delivery is injected only by the unpackaged test launcher after production origin and operation checks.

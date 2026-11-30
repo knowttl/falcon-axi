@@ -61,7 +61,18 @@ export function runNodeInNetns(
       "--mount",
       "/bin/sh",
       "-c",
-      '/usr/sbin/ip link set lo up && mount --bind "$0" /etc/resolv.conf && exec "$@"',
+      [
+        "/usr/sbin/ip link set lo up || exit 1",
+        "resolver_target=$(readlink -f /etc/resolv.conf) || exit 1",
+        "for directory in /run/systemd/resolve /run/nscd; do",
+        '  [ -d "$directory" ] || continue',
+        '  mount -t tmpfs tmpfs "$directory" || exit 1',
+        '  case "$resolver_target" in',
+        '    "$directory"/*) mkdir -p "${resolver_target%/*}" && touch "$resolver_target" || exit 1 ;;',
+        "  esac",
+        "done",
+        'mount --bind "$0" "$resolver_target" && exec "$@"',
+      ].join("\n"),
       resolver,
     ];
     const unshare = failure("unshare", [...setup, "true"]);
