@@ -295,6 +295,24 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         assert.equal(records[1]!.outcome, "responded");
       });
 
+    test("S13 identity traffic-exclusion remove sends the mutation once when Falcon returns 503", async () => {
+      const env = await state();
+      const confirm = await confirmValue();
+      dynamicResponse("api_preempt_proxy_post_graphql", (_query, body) =>
+        documentOf(body) === removeDocument
+          ? { status: 503, body: { errors: [{ message: "unavailable" }] } }
+          : snapshot(),
+      );
+      const result = await run(
+        args("ops", ips, "--execute", "--confirm", confirm),
+        env,
+      );
+      assert.equal(result.code, 1, result.stdout);
+      assert.equal(value(result.stdout).code, "UPSTREAM_UNAVAILABLE");
+      assert.deepEqual(documentsSent(), [readDocument, removeDocument]);
+      assert.equal((await journal(env))[1]!.status, 503);
+    });
+
     test("S13 identity traffic-exclusion remove stops before writing if a selected snapshot field is missing", async () => {
       const env = await state();
       const confirm = await confirmValue();
@@ -339,6 +357,38 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       assert.equal((await journal(env))[1]!.outcome, "responded");
     });
 
+    test("S13 identity traffic-exclusion remove reports the rate limit when the final read is refused", async () => {
+      const env = await state();
+      const confirm = await confirmValue();
+      let removalSent = false;
+      dynamicResponse("api_preempt_proxy_post_graphql", (_query, body) => {
+        if (documentOf(body) === removeDocument) {
+          removalSent = true;
+          return accepted;
+        }
+        return removalSent ? { status: 429, body: {} } : snapshot();
+      });
+      const result = await run(
+        args("ops", ips, "--execute", "--confirm", confirm),
+        env,
+      );
+      assert.equal(result.code, 0, result.stdout);
+      const output = value(result.stdout);
+      assert.equal(output.status, 200);
+      assert.equal(output.after, undefined);
+      const help = (output.help as string[]).join("\n");
+      assert.match(
+        help,
+        /rate limit window to reset before reading the exclusion list again/,
+      );
+      assert.doesNotMatch(help, /FQL|--limit/);
+      assert.deepEqual(documentsSent().slice(0, 3), [
+        readDocument,
+        removeDocument,
+        readDocument,
+      ]);
+    });
+
     test("S13 identity traffic-exclusion remove sends no mutation when the first read is refused", async () => {
       const env = await state();
       const confirm = await confirmValue();
@@ -351,7 +401,17 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         env,
       );
       assert.equal(result.code, 1, result.stdout);
-      assert.equal(value(result.stdout).code, "SCOPE_DENIED");
+      const output = value(result.stdout);
+      assert.equal(output.code, "SCOPE_DENIED");
+      assert.deepEqual(output.required_scopes, [
+        "Identity Protection GraphQL:write",
+      ]);
+      const help = (output.help as string[]).join("\n");
+      assert.match(
+        help,
+        /write-capable scope even for the exclusion list query/,
+      );
+      assert.doesNotMatch(help, /\(read only\)/);
       assert.deepEqual(documentsSent(), [readDocument]);
       const records = await journal(env);
       assert.deepEqual(

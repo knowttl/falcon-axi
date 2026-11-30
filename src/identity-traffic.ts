@@ -1,4 +1,3 @@
-import { stripIgnoredCharacters } from "graphql";
 import { observeRate, responseFailure } from "./auth.js";
 import type { Session } from "./auth.js";
 import { CliError, object } from "./core.js";
@@ -19,7 +18,7 @@ import {
 } from "./transport/traffic-exclusion.js";
 
 const operationId = "api_preempt_proxy_post_graphql";
-const reread = `Re-read the list with \`falcon-axi identity graphql --query ${quote(stripIgnoredCharacters(TRAFFIC_EXCLUSION_STATUS))}\``;
+const reread = `Re-read the list with \`falcon-axi identity graphql --query ${quote(TRAFFIC_EXCLUSION_STATUS)}\``;
 
 type Entry = {
   ip: string;
@@ -65,6 +64,7 @@ export async function identityTrafficExclusionRemove(
     );
   const ips = trafficExclusionIps(invocation.id);
   const requested = new Set(ips.map(trafficExclusionIpKey));
+  const descriptor = operation(operationId);
   const read = async (session: Session): Promise<Entry[]> => {
     const response = await requestException(
       operationId,
@@ -76,6 +76,24 @@ export async function identityTrafficExclusionRemove(
     );
     observeRate(session, response);
     const subject = "the traffic inspection exclusion list";
+    if (response.status === 403)
+      throw new CliError(
+        "SCOPE_DENIED",
+        `this API client is not permitted to read ${subject}`,
+        [
+          `Check that the API client has ${descriptor.scopes.join(" and ")} in the Falcon console under Support and resources > API clients and keys`,
+          "Falcon requires this write-capable scope even for the exclusion list query",
+        ],
+        { required_scopes: [...descriptor.scopes] },
+      );
+    if (response.status === 429)
+      throw new CliError(
+        "RATE_LIMITED",
+        "Falcon rate limited this API client",
+        [
+          "Wait for the rate limit window to reset before reading the exclusion list again",
+        ],
+      );
     if (response.status !== 200)
       responseFailure(response, subject, false, false, operationId);
     const body = object(response.body) ? response.body : {};
@@ -97,7 +115,6 @@ export async function identityTrafficExclusionRemove(
         port: row.port,
       }));
   };
-  const descriptor = operation(operationId);
   await runGatedWrite({
     operationName: "identity-traffic-exclusion-remove",
     method: descriptor.method,
@@ -165,11 +182,17 @@ export async function identityTrafficExclusionRemove(
       try {
         after = await read(session);
       } catch (error) {
+        const readHelp =
+          error instanceof CliError &&
+          ["SCOPE_DENIED", "RATE_LIMITED"].includes(error.code)
+            ? error.help
+            : [];
         return {
           fields: { before },
           help: contextualHelp([
             ...help,
             `The removal was answered, but the list could not be re-read: ${error instanceof Error ? error.message : "unknown error"}`,
+            ...readHelp,
             reread,
           ]),
         };

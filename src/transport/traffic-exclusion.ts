@@ -3,7 +3,7 @@ import { CliError, object } from "../core.js";
 export const TRAFFIC_EXCLUSION_REMOVE =
   "mutation RemoveTrafficInspectionExclusions($input: IpList!) {\n  removeFromTrafficInspectionExclusionList(input: $input) {\n    __typename\n  }\n}";
 export const TRAFFIC_EXCLUSION_STATUS =
-  "query TrafficInspectionExclusions {\n  trafficInspectionExclusionListStatus {\n    ip\n    status\n    protocol\n    port\n  }\n}";
+  "query TrafficInspectionExclusions { trafficInspectionExclusionListStatus { ip status protocol port } }";
 export const TRAFFIC_EXCLUSION_LIMIT = 100;
 
 const octet = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
