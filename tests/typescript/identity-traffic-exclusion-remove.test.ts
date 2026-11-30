@@ -171,6 +171,24 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       assert.equal(wire.length, 0);
     });
 
+    test("S13 identity traffic-exclusion remove points to its help when the address argument count is wrong", async () => {
+      for (const addresses of [[], ["192.0.2.10", "192.0.2.11"]]) {
+        const result = await run([
+          "identity",
+          "traffic-exclusion",
+          "remove",
+          ...addresses,
+        ]);
+        assert.equal(result.code, 2, result.stdout);
+        const output = value(result.stdout);
+        assert.equal(output.code, "VALIDATION_ERROR");
+        assert.deepEqual(output.help, [
+          "Run `falcon-axi identity traffic-exclusion remove --help` for the IP address list format",
+        ]);
+      }
+      assert.equal(wire.length, 0);
+    });
+
     test("S13 identity traffic-exclusion remove rejects confirm without execute before any request", async () => {
       const result = await run(args("ops", ips, "--confirm", "previewed"));
       assert.equal(result.code, 2, result.stdout);
@@ -295,23 +313,42 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         assert.equal(records[1]!.outcome, "responded");
       });
 
-    test("S13 identity traffic-exclusion remove sends the mutation once when Falcon returns 503", async () => {
-      const env = await state();
-      const confirm = await confirmValue();
-      dynamicResponse("api_preempt_proxy_post_graphql", (_query, body) =>
-        documentOf(body) === removeDocument
-          ? { status: 503, body: { errors: [{ message: "unavailable" }] } }
-          : snapshot(),
-      );
-      const result = await run(
-        args("ops", ips, "--execute", "--confirm", confirm),
-        env,
-      );
-      assert.equal(result.code, 1, result.stdout);
-      assert.equal(value(result.stdout).code, "UPSTREAM_UNAVAILABLE");
-      assert.deepEqual(documentsSent(), [readDocument, removeDocument]);
-      assert.equal((await journal(env))[1]!.status, 503);
-    });
+    for (const [name, reply, code, outcome, status] of [
+      [
+        "503",
+        { status: 503, body: { errors: [{ message: "unavailable" }] } },
+        "UPSTREAM_UNAVAILABLE",
+        "responded",
+        503,
+      ],
+      [
+        "connection loss",
+        { status: 200, body: {}, disconnect: true },
+        "NETWORK_UNREACHABLE",
+        "unknown",
+        undefined,
+      ],
+    ] as const)
+      test(`S13 identity traffic-exclusion remove sends once and suggests reconciliation after ${name}`, async () => {
+        const env = await state();
+        const selectors = [...region, "--member-cid", member];
+        const confirm = await confirmValue(ips, ...selectors);
+        dynamicResponse("api_preempt_proxy_post_graphql", (_query, body) =>
+          documentOf(body) === removeDocument ? reply : snapshot(),
+        );
+        const result = await run(
+          args("ops", ips, ...selectors, "--execute", "--confirm", confirm),
+          env,
+        );
+        assert.equal(result.code, 1, result.stdout);
+        const output = value(result.stdout);
+        assert.equal(output.code, code);
+        assertScopedRecovery(output);
+        assert.deepEqual(documentsSent(), [readDocument, removeDocument]);
+        const records = await journal(env);
+        assert.equal(records[1]!.outcome, outcome);
+        assert.equal(records[1]!.status, status);
+      });
 
     test("S13 identity traffic-exclusion remove stops before writing if a selected snapshot field is missing", async () => {
       const env = await state();

@@ -132,6 +132,7 @@ export async function identityTrafficExclusionRemove(
       'Set "writes": {"allowWrites": true, "operations": ["identity-traffic-exclusion-remove"]} on the selected file profile',
     ],
     label: "identity traffic-exclusion remove",
+    reconcileSuggestion: reread,
     pendingHelp: [
       "Add --execute --confirm '<confirm>' to send this request once; it is never replayed automatically",
       "Execution reads the exclusion list before and after the removal and reports the requested addresses",

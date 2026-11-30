@@ -234,7 +234,10 @@ function redactQueryPairs(query: string): string {
   return safe.toString();
 }
 
-function failure(response: Response, writing = false): CliError {
+function failure(
+  response: Response,
+  reconcileHelp?: readonly string[],
+): CliError {
   const { status } = response;
   const body = responseBody(response);
   const details = {
@@ -250,7 +253,7 @@ function failure(response: Response, writing = false): CliError {
       [],
       details,
     );
-  const [code, message, help]: [string, string, string[]] =
+  const [code, message, help]: [string, string, readonly string[]] =
     status === 401
       ? [
           "AUTH_FAILED",
@@ -271,21 +274,15 @@ function failure(response: Response, writing = false): CliError {
             ? [
                 "RATE_LIMITED",
                 "Falcon rate limited this API client",
-                [
-                  writing
-                    ? "Reconcile the target before retrying"
-                    : "Wait for the rate limit window to reset and retry",
+                reconcileHelp ?? [
+                  "Wait for the rate limit window to reset and retry",
                 ],
               ]
             : [502, 503, 504].includes(status)
               ? [
                   "UPSTREAM_UNAVAILABLE",
                   "Falcon is temporarily unavailable",
-                  [
-                    writing
-                      ? "Reconcile the target before retrying"
-                      : "Retry shortly",
-                  ],
+                  reconcileHelp ?? ["Retry shortly"],
                 ]
               : [
                   "UPSTREAM_ERROR",
@@ -320,6 +317,7 @@ export async function runGatedWrite(input: {
   signal: AbortSignal;
   refusal: readonly [string, string];
   pendingHelp: readonly string[];
+  reconcileSuggestion?: string;
   label?: string;
   send: (session: { base: string; token: string }) => Promise<Response>;
   before?: (session: Session) => Promise<unknown>;
@@ -423,6 +421,10 @@ export async function runGatedWrite(input: {
     ),
   );
   if (!input.executing) return;
+  const reconcileHelp = [
+    "Reconcile the target before retrying",
+    ...(input.reconcileSuggestion ? [input.reconcileSuggestion] : []),
+  ];
   const journal = openRetainedFile(writeLogPath());
   const run = randomUUID().replaceAll("-", "");
   const append = (record: Record<string, unknown>, sent = false): void => {
@@ -450,7 +452,7 @@ export async function runGatedWrite(input: {
         throw new CliError(
           "CONFIG_INSECURE",
           `the ${kind} was sent but its outcome could not be recorded`,
-          ["Reconcile the target before retrying"],
+          reconcileHelp,
           {
             ...(record.status === undefined
               ? {}
@@ -488,12 +490,14 @@ export async function runGatedWrite(input: {
           ? new CliError(
               error.code,
               error.message,
-              ["Reconcile the target before retrying"],
+              reconcileHelp,
               error.details,
             )
-          : new CliError("UNKNOWN", `the ${kind} outcome is unknown`, [
-              "Reconcile the target before retrying",
-            ]);
+          : new CliError(
+              "UNKNOWN",
+              `the ${kind} outcome is unknown`,
+              reconcileHelp,
+            );
       throw error;
     }
     append(
@@ -504,11 +508,11 @@ export async function runGatedWrite(input: {
       throw new CliError(
         "UPSTREAM_ERROR",
         `the ${kind} was sent but the response is binary`,
-        ["Reconcile the target before retrying"],
+        reconcileHelp,
         { status: response.status },
       );
     if (response.status < 200 || response.status >= 300)
-      throw failure(response, true);
+      throw failure(response, reconcileHelp);
     const extra = input.after
       ? await input.after(session, response, snapshot)
       : { fields: {}, help: [] };

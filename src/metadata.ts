@@ -663,6 +663,8 @@ export const recoveryHelp = (
     return "Run `falcon-axi malquery search --help` to start a search and obtain a request identifier";
   if (name === "malquery show")
     return "Run `falcon-axi malquery show --help` for the SHA-256 argument it expects";
+  if (name === "identity traffic-exclusion remove")
+    return "Run `falcon-axi identity traffic-exclusion remove --help` for the IP address list format";
   const words = name.split(" ");
   const collection =
     name === "rtr run"
