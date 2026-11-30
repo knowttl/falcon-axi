@@ -1,7 +1,9 @@
+import { stripIgnoredCharacters } from "graphql";
 import { observeRate, responseFailure } from "./auth.js";
 import type { Session } from "./auth.js";
 import { CliError, object } from "./core.js";
 import type { Credential } from "./credentials.js";
+import { quote } from "./domain.js";
 import type { Invocation } from "./parser.js";
 import { runGatedWrite } from "./raw.js";
 import { malformed } from "./response.js";
@@ -17,8 +19,7 @@ import {
 } from "./transport/traffic-exclusion.js";
 
 const operationId = "api_preempt_proxy_post_graphql";
-const reread =
-  "Re-read the list with `falcon-axi identity graphql --query 'query { trafficInspectionExclusionListStatus { ip status protocol port } }'`";
+const reread = `Re-read the list with \`falcon-axi identity graphql --query ${quote(stripIgnoredCharacters(TRAFFIC_EXCLUSION_STATUS))}\``;
 
 type Entry = {
   ip: string;

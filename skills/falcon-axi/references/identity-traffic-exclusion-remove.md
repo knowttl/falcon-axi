@@ -13,7 +13,7 @@ Execution also needs --execute and the exact --confirm value; FALCON_AXI_READ_ON
 Execution reads the list, sends one fixed removeFromTrafficInspectionExclusionList mutation, never replayed, then reads the list again.
 before and after show the requested addresses; PENDING_REMOVE means Falcon has not applied the removal yet.
 A private redacted journal records the intent before sending and the outcome after; it is mandatory.
-identity graphql stays query-only; this command is the only traffic inspection exclusion write.
+identity graphql stays query-only.
 Requires Identity Protection GraphQL:write.
 Examples:
   npx -y @knowttl/falcon-axi identity traffic-exclusion remove 192.0.2.10,192.0.2.11 --profile ops
