@@ -67,7 +67,7 @@ Raw writes are off unless a file profile opts in; environment profiles cannot en
 ```
 
 Both `allowWrites: true` and `"raw-write"` in `operations` are required, including to preview a `raw write`.
-`identity rule create` and `identity rule delete` use the same fields with `"identity-rule-create"` and `"identity-rule-delete"` in `operations`.
+`identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove` use the same fields with `"identity-rule-create"`, `"identity-rule-delete"`, and `"identity-traffic-exclusion-remove"` in `operations`.
 See [Raw API](read-only.md#raw-api) for the remaining gates.
 
 ## Selection and overrides

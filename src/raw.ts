@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { observeRate, authenticate } from "./auth.js";
+import type { Session } from "./auth.js";
 import { CliError, object, parseRawResponse } from "./core.js";
 import { credentialBinding, writeLogPath } from "./credentials.js";
 import type { Credential } from "./credentials.js";
@@ -321,6 +322,12 @@ export async function runGatedWrite(input: {
   pendingHelp: readonly string[];
   label?: string;
   send: (session: { base: string; token: string }) => Promise<Response>;
+  before?: (session: Session) => Promise<unknown>;
+  after?: (
+    session: Session,
+    response: Response,
+    before: unknown,
+  ) => Promise<{ fields: Record<string, unknown>; help: string[] }>;
 }): Promise<void> {
   const kind = input.label ?? "raw write";
   const {
@@ -457,19 +464,17 @@ export async function runGatedWrite(input: {
     append({ phase: "intent", outcome: "not_sent" });
     let sent = false;
     let response: Response;
+    let session: Session;
+    let snapshot: unknown;
     try {
-      const session = await authenticate(
-        credential,
-        base,
-        allowUnknown,
-        signal,
-      );
+      session = await authenticate(credential, base, allowUnknown, signal);
       if (origin(session.base, allowUnknown) !== destination)
         throw new CliError(
           "REGION_MISMATCH",
           "authentication selected a different region than the preview",
           ["Repeat the preview with the correct --region"],
         );
+      if (input.before) snapshot = await input.before(session);
       sent = true;
       response = await input.send(session);
       observeRate(session, response);
@@ -504,7 +509,12 @@ export async function runGatedWrite(input: {
       );
     if (response.status < 200 || response.status >= 300)
       throw failure(response, true);
-    process.stdout.write(render({ run, ...present(response) }, [], true));
+    const extra = input.after
+      ? await input.after(session, response, snapshot)
+      : { fields: {}, help: [] };
+    process.stdout.write(
+      render({ run, ...present(response), ...extra.fields }, extra.help, true),
+    );
   } finally {
     journal.close();
   }

@@ -76,6 +76,7 @@ falcon-axi identity graphql --query 'query { __schema { queryType { name fields 
 The document check accepts introspection as an ordinary read; whether a tenant answers it is not verified here.
 
 `identity graphql` never sends a mutation.
+To remove addresses from the traffic inspection exclusion list, use `identity traffic-exclusion remove <ip[,ip...]>`; it uses the write gate below and reads the list before and after the removal.
 To send a GraphQL mutation you wrote, put the JSON body `{"query": "<mutation document>"}` in a file and use `raw write` on the same route.
 Preview first, then repeat the command with `--execute --confirm` set to the confirm value the preview printed:
 
@@ -100,7 +101,7 @@ Outside it, `search start`, `search stop`, `host usb` and `identity activity` ma
 `rtr run --execute` opens a real endpoint session even for read-only commands and requires profile opt-in plus exact confirmation; exclude it from passive allowlists.
 `raw write --execute` changes tenant state and requires profile opt-in, exact confirmation and a journal; exclude `raw write` from passive allowlists.
 `setup hooks` writes local agent settings.
-`FALCON_AXI_READ_ONLY=1` blocks search creation/cancellation, MalQuery search, RTR execution, raw writes, `identity rule create`, and `identity rule delete`; Identity Protection query reads remain allowed despite their write-labelled scope.
+`FALCON_AXI_READ_ONLY=1` blocks search creation/cancellation, MalQuery search, RTR execution, raw writes, `identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove`; Identity Protection query reads remain allowed despite their write-labelled scope.
 Gated raw writes can perform containment, remediation, quarantine release and tenant configuration when Falcon authorizes the route.
 Treat all investigation output as sensitive: standalone CIDs and secrets are redacted, but composite detection IDs retain embedded CIDs.
 

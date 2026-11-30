@@ -174,6 +174,16 @@ const declarations: Command[] = [
     positional: "rule identifier",
   },
   {
+    name: "identity traffic-exclusion remove",
+    order: 2303.9,
+    summary:
+      "  identity traffic-exclusion remove <ips> remove traffic inspection exclusions",
+    values: ["confirm"],
+    booleans: ["execute"],
+    operations: ["api_preempt_proxy_post_graphql"],
+    positional: "IP address list",
+  },
+  {
     name: "identity sensor show",
     order: 2303,
     summary:
