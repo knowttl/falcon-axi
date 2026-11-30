@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/knowttl/falcon-axi/compare/npm-v1.2.1...npm-v1.3.0) (2026-11-30)
+
+
+### Features
+
+* add gated Identity Protection traffic exclusion removal ([#200](https://github.com/knowttl/falcon-axi/issues/200)) ([d3c0837](https://github.com/knowttl/falcon-axi/commit/d3c08371997d03f251219b5acfe62185a03eab95))
+
 ## [1.2.1](https://github.com/knowttl/falcon-axi/compare/npm-v1.2.0...npm-v1.2.1) (2026-11-21)
 
 
