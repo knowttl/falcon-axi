@@ -132,6 +132,7 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       assert.ok(suggestion.includes(`--config '${config}'`), suggestion);
       assert.match(suggestion, /--profile '?ops'?/);
       assert.match(suggestion, /--allow-unknown-origin/);
+      assert.match(suggestion, /--member-cid '<child-cid>'/);
       assert.match(help, /Supply the same tenant selection/);
       assert.ok(!JSON.stringify(output).includes(member));
     }

@@ -18,7 +18,6 @@ import {
 } from "./transport/traffic-exclusion.js";
 
 const operationId = "api_preempt_proxy_post_graphql";
-const reread = `Re-read the list with \`falcon-axi identity graphql --query ${quote(TRAFFIC_EXCLUSION_STATUS)}\``;
 
 type Entry = {
   ip: string;
@@ -63,6 +62,10 @@ export async function identityTrafficExclusionRemove(
       "FALCON_AXI_READ_ONLY forbids traffic inspection exclusion changes",
     );
   const ips = trafficExclusionIps(invocation.id);
+  const childSelector = invocation.flags.has("--member-cid")
+    ? " --member-cid '<child-cid>'"
+    : "";
+  const reread = `Re-read the list with \`falcon-axi identity graphql --query ${quote(TRAFFIC_EXCLUSION_STATUS)}${childSelector}\``;
   const requested = new Set(ips.map(trafficExclusionIpKey));
   const descriptor = operation(operationId);
   const read = async (session: Session): Promise<Entry[]> => {
