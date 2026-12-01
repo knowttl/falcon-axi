@@ -11,7 +11,7 @@ import {
   wire,
   recordedResponse,
   dynamicResponse,
-} from "./s01.test.js";
+} from "./harness.js";
 
 let config: string;
 beforeEach(async () => {

@@ -3,7 +3,13 @@ import type { SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { join } from "node:path";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { rtrCoverage } from "./rtr-coverage.js";
 import { finalCoverage } from "./final-coverage.js";
@@ -113,14 +119,59 @@ if (complete) {
 }
 const installation = complete || slice === "S12";
 const netnsTier = !rtr && !installation;
-const tests = [
+const carriers = [
+  ["S01", "s01"],
+  ["S01", "s01-timing"],
+  ["S02", "golden"],
+  ["S02", "safety"],
+  ["S02", "s02-s03"],
+  ["S04", "s04-s05"],
+  ["S06", "s06-s07"],
+  ["S08", "s08-s10"],
+  ["S08", "s08-s10-timing"],
+] as const;
+const suite = complete
+  ? [
+      "s13",
+      "s12",
+      "raw",
+      "identity-rule-create",
+      "identity-rule-delete",
+      "identity-traffic-exclusion-remove",
+      "final-coverage",
+      "install-packed",
+    ]
+  : installation
+    ? ["s12"]
+    : rtr
+      ? ["s11"]
+      : carriers.filter(([from]) => from <= slice).map(([, name]) => name);
+const testFile = (name: string): string =>
   fileURLToPath(
-    new URL(
-      `../../tests/typescript/${complete ? "s13" : installation ? "s12" : rtr ? "s11" : ["S08", "S09", "S10"].includes(slice) ? "s08-s10" : slice === "S01" ? "s01" : ["S06", "S07"].includes(slice) ? "s06-s07" : ["S04", "S05"].includes(slice) ? "s04-s05" : "s02-s03"}.test.js`,
-      import.meta.url,
-    ),
-  ),
-];
+    new URL(`../../tests/typescript/${name}.test.js`, import.meta.url),
+  );
+const tests = suite.filter((name) => !name.endsWith("-timing")).map(testFile);
+const timed = suite.filter((name) => name.endsWith("-timing")).map(testFile);
+const harness = fileURLToPath(
+  new URL("../../tests/typescript/harness.js", import.meta.url),
+);
+for (const file of [...tests, ...timed, harness]) {
+  const source = readFileSync(file, "utf8");
+  const problem = /["']\.\/[^"']+\.test\.js["']/.test(source)
+    ? "imports another test file"
+    : file === harness &&
+        (source.split('"node:test"').length !== 2 ||
+          !source.includes('import { before, after } from "node:test";'))
+      ? "registers tests from the shared harness"
+      : tests.includes(file) &&
+          /\.elapsed\b|performance\.now\(|\.time\b|\.epoch\b/.test(source)
+        ? "reads wall-clock time outside a serial -timing file"
+        : undefined;
+  if (problem) {
+    console.error(`${slice}: ${file} ${problem}`);
+    process.exit(1);
+  }
+}
 const deny = join(evidence, "network-deny");
 const compile = spawnSync(
   "/usr/bin/gcc",
@@ -210,58 +261,73 @@ for (const path of paths!.split(",")) {
       break;
     }
   }
-  const result = spawnSync(
-    denied ? deny : process.execPath,
-    [
-      ...(denied ? [process.execPath] : []),
-      "--test",
-      "--test-reporter=tap",
-      ...(rtr ? ["--test-name-pattern=S11"] : []),
-      ...(installation
-        ? [
-            complete && path === "native"
-              ? "--test-name-pattern=S1[23]|^raw |^identity rule (create|delete) |^scopes distinguishes raw routes"
-              : complete
-                ? "--test-name-pattern=S1[23]"
-                : "--test-name-pattern=S12",
-          ]
-        : []),
-      ...(rtr && path === "artium"
-        ? [
-            fileURLToPath(
-              new URL(
-                "../../tests/typescript/s11-artium.test.js",
-                import.meta.url,
-              ),
-            ),
-          ]
-        : [
-            ...tests,
-            ...(complete && path === "artium"
-              ? [
-                  fileURLToPath(
-                    new URL(
-                      "../../tests/typescript/s13-artium.test.js",
-                      import.meta.url,
-                    ),
-                  ),
-                ]
-              : []),
-          ]),
-    ],
-    {
-      cwd: resolve("."),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        S01_ACTIVE_PATH: path,
-        S01_EVIDENCE_DIR: evidence,
-        S11_SOCKET_DELIVERY: "1",
-        S11_DENY_LAUNCHER: deny,
+  const nodeTest = (
+    files: string[],
+    serial: boolean,
+  ): SpawnSyncReturns<string> =>
+    spawnSync(
+      denied ? deny : process.execPath,
+      [
+        ...(denied ? [process.execPath] : []),
+        "--test",
+        "--test-reporter=tap",
+        ...(serial ? ["--test-concurrency=1"] : []),
+        ...(rtr ? ["--test-name-pattern=S11"] : []),
+        ...(installation
+          ? [
+              complete && path === "native"
+                ? "--test-name-pattern=S1[23]|^raw |^identity rule (create|delete) |^scopes distinguishes raw routes"
+                : complete
+                  ? "--test-name-pattern=S1[23]"
+                  : "--test-name-pattern=S12",
+            ]
+          : []),
+        ...files,
+      ],
+      {
+        cwd: resolve("."),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          S01_ACTIVE_PATH: path,
+          S01_EVIDENCE_DIR: evidence,
+          S11_SOCKET_DELIVERY: "1",
+          S11_DENY_LAUNCHER: deny,
+        },
       },
-    },
+    );
+  const result = nodeTest(
+    rtr && path === "artium"
+      ? [
+          fileURLToPath(
+            new URL(
+              "../../tests/typescript/s11-artium.test.js",
+              import.meta.url,
+            ),
+          ),
+        ]
+      : tests,
+    false,
   );
   if (!recordTap(path, result, false)) break;
+  const serial = [
+    ...timed,
+    ...(complete && path === "artium"
+      ? [
+          fileURLToPath(
+            new URL(
+              "../../tests/typescript/s13-artium.test.js",
+              import.meta.url,
+            ),
+          ),
+        ]
+      : []),
+  ];
+  if (serial.length) {
+    const timing = nodeTest(serial, true);
+    if (!recordTap(`${path}-timing`, timing, false)) break;
+    appendFileSync(join(evidence, `${path}.tap`), timing.stdout ?? "");
+  }
   if (netnsTier && path === "native") {
     const tier = runNodeInNetns(
       [

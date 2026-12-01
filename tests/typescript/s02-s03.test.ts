@@ -14,9 +14,7 @@ import {
   tokenResponse,
   recordedResponse,
   prepareScenario,
-} from "./s01.test.js";
-import "./golden.test.js";
-import "./safety.test.js";
+} from "./harness.js";
 
 if (process.env.S01_ACTIVE_PATH !== "artium") {
   test("review R1 explicitly empty profile refuses environment fallback", async () => {

@@ -15,7 +15,7 @@ import {
   managedAudit,
   nextHostedTerminal,
   nextHostedChild,
-} from "./s01.test.js";
+} from "./harness.js";
 
 afterEach(reset);
 

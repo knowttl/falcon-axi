@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdtemp } from "node:fs/promises";
 import { join } from "node:path";
 import { decode } from "@toon-format/toon";
 import { Kind, parse, print } from "graphql";
-import { directory, run, reset, wire, dynamicResponse } from "./s01.test.js";
+import { directory, run, reset, wire, dynamicResponse } from "./harness.js";
 
 if (process.env.S01_ACTIVE_PATH !== "artium")
   describe("S13 traffic exclusion removal", () => {

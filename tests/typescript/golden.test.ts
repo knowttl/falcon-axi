@@ -4,8 +4,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { readdirSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { createHmac } from "node:crypto";
-import { prepareScenario, run } from "./s01.test.js";
-import type { Scenario } from "./s01.test.js";
+import { prepareScenario, run } from "./harness.js";
+import type { Scenario } from "./harness.js";
 import { expectedDocument } from "./discovery.js";
 
 if (process.env.S01_ACTIVE_PATH !== "artium")

@@ -11,16 +11,8 @@ import {
 } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
-import { directory, executable, prepareScenario, run } from "./s01.test.js";
-import type { Scenario } from "./s01.test.js";
-import "./s12.test.js";
-import "./raw.test.js";
-import "./identity-rule-create.test.js";
-import "./identity-rule-delete.test.js";
-import "./identity-traffic-exclusion-remove.test.js";
-import "./identity-sensor-aggregate.test.js";
-import "./final-coverage.test.js";
-import "./install-packed.test.js";
+import { directory, executable, prepareScenario, run } from "./harness.js";
+import type { Scenario } from "./harness.js";
 
 test("S13 generated parser schema skill and catalog refuse drift and repair it", async () => {
   const scratch = join(directory, "generation");

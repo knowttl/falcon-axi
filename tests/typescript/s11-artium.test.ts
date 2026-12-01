@@ -9,7 +9,7 @@ import {
   dynamicResponse,
   tokenResponse,
   nextHostedTerminal,
-} from "./s01.test.js";
+} from "./harness.js";
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { request as requestHttp } from "node:http";

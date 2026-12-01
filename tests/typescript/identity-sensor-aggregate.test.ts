@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, beforeEach } from "node:test";
 import { decode } from "@toon-format/toon";
-import { run, reset, wire, recordedResponse } from "./s01.test.js";
+import { run, reset, wire, recordedResponse } from "./harness.js";
 
 beforeEach(reset);
 const value = (stdout: string): Record<string, unknown> =>
