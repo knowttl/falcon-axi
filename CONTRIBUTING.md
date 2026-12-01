@@ -61,7 +61,7 @@ corepack pnpm run verify
 `src/metadata.ts` owns command declarations; the README summarizes command groups.
 `docs/commands.md` retains the generated Python-origin reference whose command surface is preserved by the migration parity gate.
 Edit the metadata and templates rather than generated skill content or the invocation catalog.
-`pnpm run generate` owns the help blocks and summary rows in `docs/commands.md` for `raw get`, `raw write`, and `identity graphql`.
+`pnpm run generate` owns the help blocks and summary rows in `docs/commands.md` for `raw get`, `raw write`, `identity graphql`, and `identity list`.
 Edit the metadata and help inputs for those commands, then regenerate the reference.
 Every advertised command must exist in the TypeScript registry and its generated references.
 

@@ -1203,6 +1203,31 @@ for (const number of [
     },
   );
 
+for (const [location, variables] of [
+  ["top-level", '{"count":2,"count":1}'],
+  ["nested", '{"input":{"count":9007199254740993,"count":1}}'],
+  ["array", '{"input":[{"count":2,"c\\u006funt":1}]}'],
+] as const)
+  test(
+    `identity graphql rejects ${location} duplicate mutation variables before OAuth`,
+    { skip: managed },
+    async () => {
+      reset();
+      const result = await run([
+        "identity",
+        "graphql",
+        "--query",
+        "mutation { field }",
+        "--variables",
+        variables,
+      ]);
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
+      assert.match(result.stdout, /unique member names in every object/);
+      assert.equal(wire.length, 0);
+    },
+  );
+
 test(
   "identity graphql explains HTTP 400 for a caller mutation",
   { skip: managed },

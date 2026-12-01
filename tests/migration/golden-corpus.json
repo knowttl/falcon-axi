@@ -702,13 +702,13 @@
   },
   {
     "name": "help-identity-graphql",
-    "definitionSha256": "e92e76eeef90a5bd670b52a205b649248e86c21e81e8d5bac436ce57df38252d",
-    "expectedSha256": "3d59d3c3b6336b4522d9cb2c11f3742077b84de7139c76bfa43589c3a895354f"
+    "definitionSha256": "a4b34b5019da6af2ac36fec6db04af586b6e8ee925eda89723d3054e40eca141",
+    "expectedSha256": "cab6ea5d4c09c548e5a9692fa2214e885c360eb97193871f141b0770a106bd24"
   },
   {
     "name": "help-identity-list",
-    "definitionSha256": "6547ab30ef9661dd82e096d46154b78d600bf70202b013f267615d60ad56e088",
-    "expectedSha256": "281a5ca6127559a9276dcd7c6877ec23205cc394e86b48b2f30079dab663b463"
+    "definitionSha256": "7b3c3ae989046714a597595bf4c7d03f0fb552ec18e37a3a68ee4c1a24464c79",
+    "expectedSha256": "9e3e7033f65591fa2e1de1557fc0246aebac80d4e272243f5e820615e1ef2c6c"
   },
   {
     "name": "help-identity-rule-list",
@@ -1077,8 +1077,8 @@
   },
   {
     "name": "identity-assessment-scope-denied",
-    "definitionSha256": "a4726495440c945d2cb1692bcb977db5f8a190605a74c75ddd897cf104655ff2",
-    "expectedSha256": "c86831295169b86cc5f2d1b22beed3d01745a1ec594abeb3c032d557ee2b9bb1"
+    "definitionSha256": "823e654ee1064619ed76768f95116dcfe610c694e3e7dfd4620026949fcf1a51",
+    "expectedSha256": "1db9b3c2908247a1a862d15499455123c45005a39eaeb125c6195b8aaa4a6fc3"
   },
   {
     "name": "identity-assessment",
@@ -1097,8 +1097,8 @@
   },
   {
     "name": "identity-list-scope-denied",
-    "definitionSha256": "8ab8faa3ea9d9848b0f4110af4cea8dcb1b584f153da0da4cccb40596892d599",
-    "expectedSha256": "baa90f9ab45419d9e486abb4b4cd142862f672bbff1f3cb1fe2c5dc163072c0a"
+    "definitionSha256": "c2421cca0eff12cacd950df2f5a8c0f388e4acf3454d32095643d39411b89476",
+    "expectedSha256": "a97f15c40c335d32f437187fe1d1f962ea7f70a0c249fa8294e1803b42ac8667"
   },
   {
     "name": "identity-list",

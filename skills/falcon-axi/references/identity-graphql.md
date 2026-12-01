@@ -18,7 +18,7 @@ A document with more than one operation is refused and is not sent.
 A subscription or a document that does not parse is not sent.
 A mutation changes tenant state: it is sent once, never replayed or paged, and FALCON_AXI_READ_ONLY=1 refuses it.
 Variables are a separate JSON object and are never inserted into the document.
-Mutation variables must retain their numeric values when sent.
+Mutation variables must retain their numeric values when sent and must have unique member names in every object.
 --limit, --cursor, and --all apply only to queries and require exactly one top-level connection whose first and after arguments are variables and whose pageInfo selects hasNextPage and endCursor.
 The page size follows identity list: default 20 and ceiling 200.
 --all follows detection list: each page uses the 200 ceiling or the remaining --max-rows budget, not --limit.

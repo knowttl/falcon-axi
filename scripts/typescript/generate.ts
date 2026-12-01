@@ -104,7 +104,12 @@ reference = reference
     helpAnchor,
     `\n\n## ${removalName}\n\n\`\`\`text\n${commandHelp[removalName]}\n\`\`\`\n\n## ioc list\n`,
   );
-for (const name of ["raw get", "raw write", "identity graphql"] as const) {
+for (const name of [
+  "raw get",
+  "raw write",
+  "identity graphql",
+  "identity list",
+] as const) {
   const heading = `## ${name}\n\n\`\`\`text\n`;
   const start = reference.indexOf(heading) + heading.length;
   const end = reference.indexOf("\n```", start);

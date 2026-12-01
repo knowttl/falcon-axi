@@ -4,7 +4,7 @@ import { pythonJson } from "./cursor.js";
 import { Domain, text } from "./domain.js";
 import type { Output, RecordValue } from "./domain.js";
 import type { Invocation } from "./parser.js";
-import { Raw } from "./render.js";
+import { hasDuplicateJsonMembers, Raw } from "./render.js";
 import { seconds } from "./search.js";
 import { requestException } from "./transport/https.js";
 import {
@@ -113,7 +113,13 @@ export function loadGraphqlVariables(
           }
         : undefined,
     );
-  } catch {
+    if (mutation && object(parsed) && hasDuplicateJsonMembers(value))
+      throw new CliError(
+        "VALIDATION_ERROR",
+        "--variables must have unique member names in every object",
+      );
+  } catch (error) {
+    if (error instanceof CliError) throw error;
     throw new CliError("VALIDATION_ERROR", "--variables must be a JSON object");
   }
   if (!object(parsed))
@@ -458,7 +464,7 @@ export async function identity(domain: Domain): Promise<Output> {
         `this API client is not permitted to read ${subject}`,
         [
           `Grant ${scopes.join(" and ")} to the API client in the Falcon console under Support and resources > API clients and keys`,
-          "The GraphQL scope is labelled write because Falcon requires it even for read-only queries; falcon-axi sends only its own fixed read queries (captain exception N2)",
+          "Falcon requires the GraphQL write scope even for the fixed read-only query this command sends (captain exception N2)",
           "The Identity Protection scopes appear in the console only for tenants licensed for Falcon Identity Protection",
           "Run `falcon-axi scopes` for the matrix",
         ],
