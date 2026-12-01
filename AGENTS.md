@@ -30,14 +30,14 @@ Three consequences that catch people out:
   `NGSIEM:write` on one, and any `:write` scope on a `read` descriptor.
   The `graphql-query` allowlist is exactly `api_preempt_proxy_post_graphql`, sealed the same way to
   `Identity Protection GraphQL:write`.
-  GraphQL queries reach it through the registered or parser-checked document paths specified in `docs/design/v1.md` §3.3 property 8.
+  Registered GraphQL queries and parser-checked caller queries and mutations use that existing operation (`docs/design/v1.md` §3.3 property 8).
   Those paths refuse subscriptions, multi-operation documents, and unparseable documents before send; a caller-written `identity graphql` mutation is sent once, never replayed or paged, and refused when `FALCON_AXI_READ_ONLY` is set to `1` or `true`.
   N4 seals `malquery-search` to exactly `PostMalQueryExactSearchV1` and `PostMalQueryFuzzySearchV1`,
   with `MalQuery:write`, canonical POST routes, validated literal patterns, and bounded results rechecked at the sink.
   N3 separately seals its guarded RTR lifecycle (§4.5); N4 admits no hunt, multidownload, or sample download.
   The `identity-policy-write` allowlist is exactly `post_policy_rules` and `delete_policy_rules`, sealed to `Identity Protection Policy Rules:write`, and `identity rule create` and `identity rule delete` send their fixed requests through the write gate (`runGatedWrite` in `src/raw.ts`).
   The only dedicated GraphQL mutation, `identity traffic-exclusion remove`, is a fixed document in `src/transport/traffic-exclusion.ts` (never in `documents.json`) behind that same gate, tagged `identity-graphql-write` and rebuilt byte-exact at the sink.
-  Admitting a further state-changing operation requires editing its closed allowlist (§3.3), which is the reviewable diff §1.6 demands.
+  Registering a new dedicated state-changing operation requires a reviewable change to its closed allowlist (§1.6, §3.3).
 
 See `docs/design/v1.md` §0 (the stance), §1.5 (classes without a dedicated command), §2.2 (the two-citation rule),
 §3 (transport enforcement), §4.3-§4.7 (captain exceptions N1-N5 and their boundaries), §5.7

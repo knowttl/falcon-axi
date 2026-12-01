@@ -957,6 +957,8 @@ test("raw write transport sink refuses read-only mode enabled after OAuth", asyn
   });
   assert.equal(result.code, 1, result.stdout);
   assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+  assert.match(result.stdout, /FALCON_AXI_READ_ONLY forbids raw writes/);
+  assert.doesNotMatch(result.stdout, /Reconcile the target before retrying/);
   assert.deepEqual(
     wire.map(({ url }) => url),
     ["/oauth2/token"],

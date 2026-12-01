@@ -283,6 +283,7 @@ export async function identity(domain: Domain): Promise<Output> {
             "the GraphQL mutation outcome is unknown",
             [reconcile],
           );
+        if (error.code === "READ_ONLY_VIOLATION") throw error;
         throw new CliError(
           error.code,
           error.message,

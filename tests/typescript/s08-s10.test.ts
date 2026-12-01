@@ -1161,7 +1161,9 @@ test(
       query: "mutation Write($id: ID!) { field(id: $id) }",
       variables: { id: "synthetic-id" },
     });
-    assert.match(result.stdout, /synthetic-field/);
+    assert.deepEqual(value(result.stdout), {
+      data: { field: "synthetic-field" },
+    });
   },
 );
 
@@ -1278,6 +1280,11 @@ test(
     );
     assert.equal(result.code, 1, result.stdout);
     assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+    assert.match(
+      result.stdout,
+      /FALCON_AXI_READ_ONLY forbids GraphQL mutations/,
+    );
+    assert.doesNotMatch(result.stdout, /Reconcile the target before retrying/);
     assert.deepEqual(
       wire.map(({ url }) => url),
       ["/oauth2/token"],

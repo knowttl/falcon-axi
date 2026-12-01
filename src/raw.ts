@@ -517,7 +517,11 @@ export async function rawRun(
       signal,
     );
   } catch (error) {
-    if (!reconcileHelp) throw error;
+    if (
+      !reconcileHelp ||
+      (error instanceof CliError && error.code === "READ_ONLY_VIOLATION")
+    )
+      throw error;
     throw error instanceof CliError
       ? new CliError(
           error.code,
