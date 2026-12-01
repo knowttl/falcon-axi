@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import ts from "typescript";
 import { rtrCoverage } from "./rtr-coverage.js";
 import { finalCoverage } from "./final-coverage.js";
 import { runNodeInNetns } from "./netns.js";
@@ -137,18 +138,84 @@ const deliveries = paths!.split(",").map((path) => {
 const harness = fileURLToPath(
   new URL("../../tests/typescript/harness.js", import.meta.url),
 );
+function moduleSpecifier(node: ts.Node): ts.Node | undefined {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+    return node.moduleSpecifier;
+  if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+  )
+    return node.arguments[0];
+  return undefined;
+}
+
+function isHarnessHookImport(node: ts.Node): boolean {
+  if (!ts.isImportDeclaration(node)) return false;
+  const clause = node.importClause;
+  const bindings = clause?.namedBindings;
+  if (!bindings || clause?.name || !ts.isNamedImports(bindings)) return false;
+  const hooks = new Set(
+    bindings.elements.map(
+      ({ name, propertyName }) => (propertyName ?? name).text,
+    ),
+  );
+  return (
+    bindings.elements.length === 2 && hooks.has("before") && hooks.has("after")
+  );
+}
+
+function readsClock(node: ts.Node): boolean {
+  const access =
+    ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
+  const key = ts.isPropertyAccessExpression(node)
+    ? node.name
+    : ts.isElementAccessExpression(node)
+      ? node.argumentExpression
+      : ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)
+        ? (node.propertyName ?? node.name)
+        : undefined;
+  if (!key || (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)))
+    return false;
+  if (ts.isElementAccessExpression(node) && ts.isIdentifier(key)) return false;
+  return (
+    key.text === "elapsed" ||
+    key.text === "time" ||
+    key.text === "epoch" ||
+    (key.text === "now" &&
+      access &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "performance")
+  );
+}
+
 function checkTestFile(file: string, concurrent: boolean): void {
-  const source = readFileSync(file, "utf8");
-  const problem = /["'`]\.{1,2}\/[^"'`]+\.test\.js["'`]/.test(source)
-    ? "imports another test file"
-    : file === harness &&
-        (source.match(/["'`]node:test["'`]/g)?.length !== 1 ||
-          !source.includes('import { before, after } from "node:test";'))
+  const text = readFileSync(file, "utf8");
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const timingProblem = "reads wall-clock time outside a serial -timing file";
+  let hookImport = false;
+  const inspect = (node: ts.Node): string | undefined => {
+    const specifier = moduleSpecifier(node);
+    if (specifier && ts.isStringLiteralLike(specifier)) {
+      if (/(^|\/)[^/]+\.test\.js([?#].*)?$/.test(specifier.text))
+        return "imports another test file";
+      if (file === harness && specifier.text === "node:test") {
+        if (hookImport || !isHarnessHookImport(node))
+          return "registers tests from the shared harness";
+        hookImport = true;
+      }
+    }
+    if (concurrent && readsClock(node)) return timingProblem;
+    return ts.forEachChild(node, inspect);
+  };
+  const problem =
+    inspect(source) ??
+    (file === harness && !hookImport
       ? "registers tests from the shared harness"
       : concurrent &&
-          /\.elapsed\b|performance\.now\(|\.time\b|\.epoch\b/.test(source)
-        ? "reads wall-clock time outside a serial -timing file"
-        : undefined;
+          /\.elapsed\b|performance\.now\(|\.time\b|\.epoch\b/.test(text)
+        ? timingProblem
+        : undefined);
   if (problem) {
     console.error(`${slice}: ${file} ${problem}`);
     process.exit(1);
