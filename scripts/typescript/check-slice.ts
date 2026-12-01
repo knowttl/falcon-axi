@@ -218,7 +218,13 @@ for (const path of paths!.split(",")) {
       "--test-reporter=tap",
       ...(rtr ? ["--test-name-pattern=S11"] : []),
       ...(installation
-        ? [complete ? "--test-name-pattern=S1[23]" : "--test-name-pattern=S12"]
+        ? [
+            complete && path === "native"
+              ? "--test-name-pattern=S1[23]|^raw |^identity rule (create|delete) |^scopes distinguishes raw routes"
+              : complete
+                ? "--test-name-pattern=S1[23]"
+                : "--test-name-pattern=S12",
+          ]
         : []),
       ...(rtr && path === "artium"
         ? [

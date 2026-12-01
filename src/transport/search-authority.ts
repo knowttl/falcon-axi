@@ -63,12 +63,15 @@ export function graphqlBody(
     throw refused();
   return { query: entry.text, variables: { ...variables } };
 }
-export function parseQueryDocument(text: string): string {
+export function parseGraphqlDocument(text: string): {
+  source: string;
+  mutation: boolean;
+} {
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   if (!source.trim())
     throw new CliError(
       "VALIDATION_ERROR",
-      "--query requires a GraphQL query document",
+      "--query requires a GraphQL query or mutation document",
     );
   let definitions: readonly { kind: string; operation?: string }[];
   try {
@@ -92,17 +95,16 @@ export function parseQueryDocument(text: string): string {
   if (!operations.length)
     throw new CliError(
       "VALIDATION_ERROR",
-      "--query must contain a query operation",
+      "--query must contain a query or mutation operation",
     );
-  if (operations[0]?.operation !== "query")
+  const operation = operations[0]?.operation;
+  if (operation !== "query" && operation !== "mutation")
     throw new CliError(
       "READ_ONLY_VIOLATION",
-      "identity graphql sends only query operations",
-      [
-        "A mutation or subscription is refused, including when named, commented, or preceded by a byte-order mark",
-      ],
+      "identity graphql sends only query and mutation operations",
+      ["A subscription is refused and is not sent"],
     );
-  return source;
+  return { source, mutation: operation === "mutation" };
 }
 export type GraphqlConnection = {
   key: string;
@@ -308,30 +310,30 @@ export function graphqlConnections(text: string): {
     ...(duplicate === undefined ? {} : { duplicate }),
   };
 }
-export function queryOnly(text: string): boolean {
-  try {
-    parseQueryDocument(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-export function graphqlQueryBody(
-  query: string,
-  variables: unknown,
-): { query: string; variables: Record<string, unknown> } {
+export function graphqlQueryBody(query: string, variables: unknown) {
   if (!object(variables)) throw refused();
-  return { query: parseQueryDocument(query), variables: { ...variables } };
+  const { source, mutation } = parseGraphqlDocument(query);
+  return {
+    body: { query: source, variables: { ...variables } },
+    mutation,
+  };
 }
-export function acceptedGraphqlBody(body: unknown): boolean {
-  if (registeredBody(body)) return true;
-  return (
-    object(body) &&
-    Object.keys(body).sort().join() === "query,variables" &&
-    typeof body.query === "string" &&
-    object(body.variables) &&
-    queryOnly(body.query)
-  );
+export function acceptedGraphqlBody(
+  body: unknown,
+): "query" | "mutation" | undefined {
+  if (registeredBody(body)) return "query";
+  if (
+    !object(body) ||
+    Object.keys(body).sort().join() !== "query,variables" ||
+    typeof body.query !== "string" ||
+    !object(body.variables)
+  )
+    return undefined;
+  try {
+    return parseGraphqlDocument(body.query).mutation ? "mutation" : "query";
+  } catch {
+    return undefined;
+  }
 }
 export function registeredBody(body: unknown): boolean {
   if (

@@ -122,7 +122,6 @@ export function violations(source: string, name: string): string[] {
             (name === "identity-rule.ts" &&
               specifier.text === "./transport/policy-rule.js") ||
             (name === "transport/https.ts" && specifier.text === "../rtr.js") ||
-            (name === "transport/https.ts" && specifier.text === "../raw.js") ||
             (name === "transport/https.ts" &&
               specifier.text === "../render.js") ||
             (name === "transport/https.ts" &&
@@ -136,6 +135,7 @@ export function violations(source: string, name: string): string[] {
               "cli.ts",
               "identity-rule.ts",
               "identity-traffic.ts",
+              "identity.ts",
             ].includes(name) &&
               specifier.text === "./rtr-policy.js") ||
             (["rtr.ts", "raw.ts"].includes(name) &&

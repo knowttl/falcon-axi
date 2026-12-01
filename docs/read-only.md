@@ -1,20 +1,21 @@
 # Shipped enforcement
 
-The [design stance](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions) says reads and writes are both in scope, and every write uses the write gate.
+The [design stance](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions) says reads and writes are both in scope, and every dedicated write command uses the write gate.
 The gate requires a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and a journal; the read-only switch wins.
-The `raw write` confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
+The gated confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
+The passthrough commands `raw write` and `identity graphql` send writes and mutations without the write gate; `FALCON_AXI_READ_ONLY` is the switch that refuses them.
 The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
 This page records the enforcement that ships today.
-It does not change the write gate.
+It does not change the write gate of a dedicated write command.
 The caller must choose a documented read route for `raw get`; see [Raw API](#raw-api).
 
 Registered commands can create NG-SIEM search jobs, open explicitly authorized read-only RTR sessions, and run bounded MalQuery exact/fuzzy searches.
-Identity Protection commands use the write-labelled GraphQL scope for registered query documents and for parser-checked `identity graphql` queries (§4.4); gated raw writes may reach GraphQL routes.
+Identity Protection commands use the write-labelled GraphQL scope for registered query documents and for parser-checked `identity graphql` queries and mutations (§4.4); raw writes may also reach GraphQL routes.
 
 ## Closed transport boundary
 
-The shipped registry and the separate raw API gates enforce today's boundary.
-The stance those gates serve is [§0](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions).
+The shipped registry, the write gate, and the raw API route rules enforce today's boundary.
+The stance they serve is [§0](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions).
 HTTP verbs and scope names alone do not prove a read: Falcon uses POST for reads, and some read-scoped operations have effects.
 Every registered operation carries its documented scope and corroborating source evidence.
 The permitted HTTPS sink enforces the transport boundary.
@@ -22,14 +23,15 @@ The permitted HTTPS sink enforces the transport boundary.
 Captain exception N1 admits exactly `StartSearchV1` and `StopSearchV1` with `NGSIEM:write`.
 The [N4 design contract](design/v1.md#46-malquery-pattern-search-captain-exception-n4) owns MalQuery search admission, pattern and result bounds, and hunt/download exclusions.
 Captain exception N2 admits exactly `api_preempt_proxy_post_graphql` with `Identity Protection GraphQL:write`.
-These are closed ID allowlists; they do not authorize additional writes.
+These allowlists restrict which operation IDs the exceptions can use.
 See [search lifecycle](design/v1.md#43-ng-siem-search-was-excluded-on-the-credential-scope-test-and-captain-exception-n1-reversed-it) and [Identity Protection](design/v1.md#44-the-identity-protection-directory-was-excluded-on-the-credential-scope-test-and-captain-exception-n2-reversed-it) for exception history and contracts.
 
-`FALCON_AXI_READ_ONLY=1` blocks `search start`, `search stop`, `identity activity`, `host usb`, `malquery search`, RTR execution, `raw write --execute`, `identity rule create --execute`, `identity rule delete --execute`, and `identity traffic-exclusion remove --execute` before authentication.
-Search status, local RTR previews, raw write previews, identity rule create and delete previews, traffic inspection exclusion removal previews, and passive RTR history remain available.
+`FALCON_AXI_READ_ONLY=1` blocks `search start`, `search stop`, `identity activity`, `host usb`, `malquery search`, RTR execution, every `raw write`, every `identity graphql` mutation, `identity rule create --execute`, `identity rule delete --execute`, and `identity traffic-exclusion remove --execute` before authentication.
+Unset, `0`, or `false`, it leaves passthrough writes open; it refuses them only when an operator sets it to `1` or `true`.
+Search status, `raw get`, `identity graphql` queries, local RTR previews, identity rule create and delete previews, traffic inspection exclusion removal previews, and passive RTR history remain available.
 See the [switch contract](design/v1.md#52-accepted-input-channels-in-precedence-order) for accepted values.
 It does not change the Identity Protection query contract in §4.4.
-Registered commands provide no host containment, quarantine release, ingest, or general GraphQL mutation surface.
+See the [command surface exclusions](design/v1.md#15-command-surface-classes-without-a-dedicated-command) for operations without a dedicated command.
 `identity rule create` and `identity rule delete` are the registered policy-rule writes, and both use the write gate.
 See the [traffic exclusion removal contract](design/v1.md#gated-traffic-inspection-exclusion-removal) for the fixed mutation and its verification reads.
 RTR history reads session metadata and audit records without opening or executing a session, including under READ_ONLY.
@@ -69,20 +71,13 @@ It is not limited to the registry, so read-only is the caller's responsibility: 
 The GET is never replayed.
 There is no pagination, cursor, or field selection; a response is capped at 4 MiB and a binary body is refused.
 
-`raw write --method POST|PUT|PATCH|DELETE --path <api-path> [--query ...] [--query-file <file|->] [--body-file <file|->]` sends one write.
-Every one of these gates must hold to execute, and the first three apply even to a preview:
+`raw write --method POST|PUT|PATCH|DELETE --path <api-path> [--query ...] [--query-file <file|->] [--body-file <file|->]` sends one write to the selected cloud with the profile's bearer token and prints the status, content type, and redacted body as TOON.
+It needs no profile opt-in, preview, `--confirm`, or journal, and works with any resolved credential.
+The path satisfies the same syntax checks as `raw get`, and the body, when given, is one JSON object or array of at most 1 MiB.
+`FALCON_AXI_READ_ONLY=1` refuses it before authentication, and the transport refuses it again.
 
-1. The selected profile is a file profile with `writes.allowWrites: true` and `"raw-write"` in `writes.operations`.
-2. The path satisfies the same syntax checks as `raw get`.
-3. The body, when given, is one JSON object or array of at most 1 MiB.
-4. The preview prints the exact `confirm` value, which binds the profile, resolved API client identity, origin, tenant, method, path, query, and body.
-5. Execution adds `--execute --confirm '<confirm>'` with that exact value.
-   A host that sets `FALCON_AXI_CREDENTIAL_REVISION=<credential-id>:<revision>` also binds the confirm value to that credential binding, and a confirmation previewed under a different binding fails `CREDENTIAL_CHANGED` before any request; preview again.
-6. `FALCON_AXI_READ_ONLY` is not enabled, and the private journal can be opened.
-
-The journal records the intent before authentication and the outcome after, with a body digest and never the body.
 The request is sent once and never replayed, including after a timeout or a 5xx answer.
-An outcome of `unknown` means the request may have been applied; read the target in the Falcon console before any retry.
+After a send error or an error answer the request may have been applied; read the target in the Falcon console before any retry.
 Raw writes read no target state and detect no no-ops.
 
 Falcon decides what the API client may do, so grant the client only the scopes the intended route needs.

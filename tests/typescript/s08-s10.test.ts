@@ -1059,50 +1059,38 @@ if (managed) {
 
 const bom = "\uFEFF";
 const readQuery = "query Read { field }";
-for (const [name, query, code] of [
-  ["mutation", "mutation { field }", "READ_ONLY_VIOLATION"],
-  ["subscription", "subscription { field }", "READ_ONLY_VIOLATION"],
-  [
-    "mixed mutation",
-    "query Read { field }\nmutation Write { field }",
-    "VALIDATION_ERROR",
-  ],
-  [
-    "mixed subscription",
-    "query Read { field }\nsubscription Watch { field }",
-    "VALIDATION_ERROR",
-  ],
-  ["named mutation", "mutation Write { field }", "READ_ONLY_VIOLATION"],
-  ["named subscription", "subscription Watch { field }", "READ_ONLY_VIOLATION"],
+const mutationCases = [
+  ["mutation", "mutation { field }"],
+  ["named mutation", "mutation Write { field }"],
   [
     "fragment mutation",
-    "mutation Write { ...Fields }\nfragment Fields on Query { field }",
-    "READ_ONLY_VIOLATION",
+    "mutation Write { ...Fields }\nfragment Fields on Mutation { field }",
   ],
   [
     "leading fragment mutation",
-    "fragment Fields on Query { field }\nmutation Write { ...Fields }",
-    "READ_ONLY_VIOLATION",
+    "fragment Fields on Mutation { field }\nmutation Write { ...Fields }",
   ],
+  ["commented mutation", "# query\nmutation { field }"],
+  ["spaced mutation", "mutation\n\n { field }"],
+  ["bom mutation", `${bom}mutation { field }`],
+] as const;
+for (const [name, query, isSubscription] of [
+  ["subscription", "subscription { field }", true],
+  ["mixed mutation", "query Read { field }\nmutation Write { field }"],
+  ["mixed subscription", "query Read { field }\nsubscription Watch { field }"],
+  ["named subscription", "subscription Watch { field }", true],
   [
     "leading fragment subscription",
     "fragment Fields on Query { field }\nsubscription Watch { ...Fields }",
-    "READ_ONLY_VIOLATION",
+    true,
   ],
-  ["commented mutation", "# query\nmutation { field }", "READ_ONLY_VIOLATION"],
-  [
-    "commented subscription",
-    "# query\nsubscription { field }",
-    "READ_ONLY_VIOLATION",
-  ],
-  ["spaced mutation", "mutation\n\n { field }", "READ_ONLY_VIOLATION"],
-  ["spaced subscription", "subscription\n\n { field }", "READ_ONLY_VIOLATION"],
-  ["bom mutation", `${bom}mutation { field }`, "READ_ONLY_VIOLATION"],
-  ["bom subscription", `${bom}subscription { field }`, "READ_ONLY_VIOLATION"],
-  ["unicode keyword", "\\u006dutation { field }", "VALIDATION_ERROR"],
-  ["unicode subscription", "\\u0073ubscription { field }", "VALIDATION_ERROR"],
-  ["unparsed", "query {", "VALIDATION_ERROR"],
-  ["fragment only", "fragment Fields on Query { field }", "VALIDATION_ERROR"],
+  ["commented subscription", "# query\nsubscription { field }", true],
+  ["spaced subscription", "subscription\n\n { field }", true],
+  ["bom subscription", `${bom}subscription { field }`, true],
+  ["unicode keyword", "\\u006dutation { field }"],
+  ["unicode subscription", "\\u0073ubscription { field }"],
+  ["unparsed", "query {"],
+  ["fragment only", "fragment Fields on Query { field }"],
 ] as const)
   test(`identity graphql refuses ${name} before authentication`, async () => {
     reset();
@@ -1115,14 +1103,269 @@ for (const [name, query, code] of [
       "--variables",
       '{"id":"mutation { delete }"}',
     ]);
+    assert.equal(result.code, isSubscription ? 1 : 2, result.stdout);
     assert.equal(
-      result.code,
-      code === "VALIDATION_ERROR" ? 2 : 1,
-      result.stdout,
+      value(result.stdout).code,
+      isSubscription ? "READ_ONLY_VIOLATION" : "VALIDATION_ERROR",
     );
-    assert.equal(value(result.stdout).code, code);
+    if (isSubscription)
+      assert.match(result.stdout, /sends only query and mutation operations/);
     assert.equal(wire.length, 0);
   });
+
+for (const [name, query] of mutationCases)
+  test(`identity graphql sends ${name} once`, { skip: managed }, async () => {
+    reset();
+    recordedResponse(graph, 503, { errors: [{ message: "synthetic" }] }, true);
+    recordedResponse(graph, 200, { data: { field: "synthetic-field" } });
+    const result = await run([
+      "identity",
+      "graphql",
+      "--query",
+      query,
+      "--variables",
+      '{"id":"synthetic-id"}',
+    ]);
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(value(result.stdout).code, "UPSTREAM_UNAVAILABLE");
+    assert.match(result.stdout, /Reconcile the target before retrying/);
+    assert.doesNotMatch(result.stdout, /Retry shortly/);
+    assert.equal(scoped().length, 1);
+    const body = JSON.parse(scoped()[0]!.body) as {
+      query: string;
+      variables: unknown;
+    };
+    assert.equal(body.query, query.replace(/^\uFEFF/, ""));
+    assert.deepEqual(body.variables, { id: "synthetic-id" });
+  });
+
+test(
+  "identity graphql sends a mutation and prints its data",
+  { skip: managed },
+  async () => {
+    reset();
+    recordedResponse(graph, 200, { data: { field: "synthetic-field" } });
+    const result = await run([
+      "identity",
+      "graphql",
+      "--query",
+      "mutation Write($id: ID!) { field(id: $id) }",
+      "--variables",
+      '{"id":"synthetic-id","numbers":[9007199254740992,1.250e2,0.1]}',
+    ]);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(scoped().length, 1);
+    assert.equal(scoped()[0]!.method, "POST");
+    assert.equal(scoped()[0]!.url, "/identity-protection/combined/graphql/v1");
+    const numberLexemes: (string | undefined)[] = [];
+    const sent = JSON.parse(
+      scoped()[0]!.body,
+      (_key, entry: unknown, context?: { source?: string }) => {
+        if (typeof entry === "number") numberLexemes.push(context?.source);
+        return entry;
+      },
+    );
+    assert.deepEqual(sent, {
+      query: "mutation Write($id: ID!) { field(id: $id) }",
+      variables: { id: "synthetic-id", numbers: [9007199254740992, 125, 0.1] },
+    });
+    assert.deepEqual(numberLexemes, ["9007199254740992", "125", "0.1"]);
+    assert.deepEqual(value(result.stdout), {
+      data: { field: "synthetic-field" },
+    });
+  },
+);
+
+for (const number of [
+  "9007199254740993",
+  "1e400",
+  "1e-400",
+  "0.10000000000000001",
+  "-0",
+])
+  test(
+    `identity graphql rejects mutation variable number ${number} before OAuth`,
+    { skip: managed },
+    async () => {
+      reset();
+      const result = await run([
+        "identity",
+        "graphql",
+        "--query",
+        "mutation { field }",
+        "--variables",
+        `{"values":[{"value":${number}}]}`,
+      ]);
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
+      assert.match(result.stdout, /number that would change when sent/);
+      assert.equal(wire.length, 0);
+    },
+  );
+
+for (const [location, variables] of [
+  ["top-level", '{"count":2,"count":1}'],
+  ["nested", '{"input":{"count":9007199254740993,"count":1}}'],
+  ["array", '{"input":[{"count":2,"c\\u006funt":1}]}'],
+] as const)
+  test(
+    `identity graphql rejects ${location} duplicate mutation variables before OAuth`,
+    { skip: managed },
+    async () => {
+      reset();
+      const result = await run([
+        "identity",
+        "graphql",
+        "--query",
+        "mutation { field }",
+        "--variables",
+        variables,
+      ]);
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
+      assert.match(result.stdout, /unique member names in every object/);
+      assert.equal(wire.length, 0);
+    },
+  );
+
+test(
+  "identity graphql explains HTTP 400 for a caller mutation",
+  { skip: managed },
+  async () => {
+    reset();
+    recordedResponse(graph, 400, {
+      meta: { trace_id: requestId },
+      errors: [{ message: "synthetic" }],
+    });
+    const result = await run([
+      "identity",
+      "graphql",
+      "--query",
+      "mutation { field }",
+    ]);
+    assert.equal(result.code, 1, result.stdout);
+    const output = value(result.stdout);
+    assert.equal(output.code, "UPSTREAM_ERROR");
+    assert.equal(output.trace_id, requestId);
+    assert.match(result.stdout, /rejected the supplied GraphQL document/);
+    assert.match(result.stdout, /Check the supplied document and variables/);
+    assert.match(result.stdout, /Reconcile the target before retrying/);
+    assert.equal(scoped().length, 1);
+  },
+);
+
+for (const failure of [
+  "partial data",
+  "duplicate members",
+  "disconnected response",
+])
+  test(
+    `identity graphql mutation reconciles after ${failure}`,
+    { skip: managed },
+    async () => {
+      reset();
+      if (failure === "partial data")
+        recordedResponse(graph, 200, {
+          data: { field: "synthetic" },
+          errors: [{ message: "synthetic" }],
+        });
+      else if (failure === "duplicate members")
+        recordedResponse(
+          graph,
+          200,
+          Buffer.from('{"data":{"field":"first","field":"second"}}'),
+        );
+      else
+        dynamicResponse(graph, () => ({
+          status: 200,
+          body: {},
+          disconnect: true,
+        }));
+      const result = await run([
+        "identity",
+        "graphql",
+        "--query",
+        "mutation { field }",
+      ]);
+      assert.equal(result.code, 1, result.stdout);
+      assert.match(result.stdout, /Reconcile the target before retrying/);
+      if (failure === "duplicate members") {
+        assert.equal(value(result.stdout).code, "UPSTREAM_ERROR");
+        assert.equal(value(result.stdout).data, undefined);
+      }
+      if (failure === "disconnected response")
+        assert.match(
+          result.stdout,
+          /Check network connectivity and the system trust store/,
+        );
+      assert.doesNotMatch(result.stdout, /Retry shortly/);
+      assert.equal(scoped().length, 1);
+    },
+  );
+
+for (const [name, query] of mutationCases)
+  for (const setting of ["1", "true"])
+    test(
+      `identity graphql refuses ${name} under FALCON_AXI_READ_ONLY=${setting} before authentication`,
+      { skip: managed },
+      async () => {
+        reset();
+        recordedResponse(graph, 200, { data: { field: "synthetic" } });
+        const result = await run(["identity", "graphql", "--query", query], {
+          FALCON_AXI_READ_ONLY: setting,
+        });
+        assert.equal(result.code, 1, result.stdout);
+        assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+        assert.match(
+          result.stdout,
+          /FALCON_AXI_READ_ONLY forbids GraphQL mutations/,
+        );
+        assert.equal(wire.length, 0);
+      },
+    );
+
+for (const flags of [["--limit", "5"], ["--cursor", "synthetic"], ["--all"]])
+  test(`identity graphql refuses ${flags[0]} on a mutation before authentication`, async () => {
+    reset();
+    const result = await run([
+      "identity",
+      "graphql",
+      "--query",
+      "mutation { field }",
+      ...flags,
+    ]);
+    assert.equal(result.code, 2, result.stdout);
+    assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
+    assert.match(result.stdout, /apply only to query operations/);
+    assert.equal(wire.length, 0);
+  });
+
+test(
+  "the GraphQL transport refuses a mutation when read-only mode is enabled after OAuth",
+  { skip: managed },
+  async () => {
+    reset();
+    recordedResponse(graph, 200, { data: { field: "synthetic" } });
+    const result = await run(
+      ["identity", "graphql", "--query", "mutation { field }"],
+      {
+        FALCON_AXI_READ_ONLY: "0",
+        S01_READ_ONLY_AFTER_TOKEN: "1",
+      },
+    );
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+    assert.match(
+      result.stdout,
+      /FALCON_AXI_READ_ONLY forbids GraphQL mutations/,
+    );
+    assert.doesNotMatch(result.stdout, /Reconcile the target before retrying/);
+    assert.deepEqual(
+      wire.map(({ url }) => url),
+      ["/oauth2/token"],
+    );
+  },
+);
 
 for (const [name, query] of [
   ["string mutation", 'query { field(note: "mutation { delete }") }'],

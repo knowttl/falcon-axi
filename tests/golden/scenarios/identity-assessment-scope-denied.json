@@ -10,5 +10,6 @@
       "fixture": "identity/graphql-403-scope.json"
     }
   ],
-  "exit_code": 1
+  "exit_code": 1,
+  "comment": "The permission hint describes the fixed query sent by identity assessment under design section 4.4."
 }

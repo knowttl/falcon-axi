@@ -15,7 +15,7 @@ Run `falcon-axi config path` to report the config file and write-journal paths w
 On POSIX, absolute `XDG_CONFIG_HOME` and `XDG_STATE_HOME` replace the corresponding roots; relative values are ignored.
 Windows ignores XDG variables and falls back to `~/AppData/Roaming` and `~/AppData/Local` when the respective environment variables are unset.
 `FALCON_AXI_WRITE_LOG` overrides the journal path.
-RTR execution and `raw write --execute` require a private, durable journal; see [RTR operator guidance](read-only.md#rtr-operator-guidance).
+RTR execution and gated write execution require a private, durable journal; see [RTR operator guidance](read-only.md#rtr-operator-guidance).
 
 ## Profiles and credentials
 
@@ -60,15 +60,16 @@ falcon-axi auth status --profile triage
 `auth status` resolves credentials and authenticates against Falcon without printing credential values.
 Tokens are held in memory for an invocation; no persistent token cache is written.
 
-Raw writes are off unless a file profile opts in; environment profiles cannot enable them:
+Gated write commands are off unless a file profile opts in; environment profiles cannot enable them:
 
 ```json
-{"writes": {"allowWrites": true, "operations": ["raw-write"]}}
+{"writes": {"allowWrites": true, "operations": ["identity-rule-create"]}}
 ```
 
-Both `allowWrites: true` and `"raw-write"` in `operations` are required, including to preview a `raw write`.
-`identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove` use the same fields with `"identity-rule-create"`, `"identity-rule-delete"`, and `"identity-traffic-exclusion-remove"` in `operations`.
-See [Raw API](read-only.md#raw-api) for the remaining gates.
+Both `allowWrites: true` and the command's operation name in `operations` are required, including to preview.
+`identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove` use `"identity-rule-create"`, `"identity-rule-delete"`, and `"identity-traffic-exclusion-remove"`.
+For `raw write` and `identity graphql` mutations, see the [passthrough policy](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions).
+A `"raw-write"` entry left in `operations` is accepted and has no effect.
 
 ## Selection and overrides
 
@@ -84,8 +85,7 @@ Tenant discovery is not provided.
 The [README environment table](../README.md#configuration) lists the CLI's configuration and host-detection inputs.
 No credentials, profile, or child tenant are selected by default when no usable source exists.
 The read-only switch defaults to `false` and accepts `1` / `true` or `0` / `false`, case-insensitively; other values fail with `CONFIG_INVALID` before authentication.
-When enabled, it blocks `search start`, `search stop`, `identity activity`, `host usb`, `malquery search`, RTR execution, and `raw write --execute`.
-Identity GraphQL queries, search status, passive RTR history, and local previews remain available.
+See [shipped enforcement](read-only.md#closed-transport-boundary) for the operations the switch blocks and the commands that remain available.
 
 Deprecated aliases emit a stderr warning, and their replacements win when both are set:
 

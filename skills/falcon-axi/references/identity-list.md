@@ -20,5 +20,5 @@ Examples:
 
 This command sends only a fixed read-only Identity Protection query. It requires Identity Protection
 Entities:read and Identity Protection GraphQL:write; the GraphQL scope is labelled write because
-Falcon requires it even for reads (captain exception N2), and npx -y @knowttl/falcon-axi cannot change any identity.
+Falcon requires it even for reads (captain exception N2).
 ```

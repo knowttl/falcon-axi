@@ -51,8 +51,9 @@ const expected = new Map<string, string>([
     ),
   ],
 ]);
+const commandHelp: Record<string, string> = { ...help, ...searchHelp };
 for (const command of commands) {
-  const text = { ...help, ...searchHelp }[command.name as keyof typeof help];
+  const text = commandHelp[command.name];
   if (!text) throw new Error(`No command help for ${command.name}`);
   expected.set(
     `skills/falcon-axi/references/${command.name.replaceAll(" ", "-")}.md`,
@@ -101,15 +102,29 @@ reference = reference
   )
   .replace(
     helpAnchor,
-    `\n\n## ${removalName}\n\n\`\`\`text\n${help[removalName]}\n\`\`\`\n\n## ioc list\n`,
+    `\n\n## ${removalName}\n\n\`\`\`text\n${commandHelp[removalName]}\n\`\`\`\n\n## ioc list\n`,
   );
-for (const name of ["raw get", "raw write"] as const) {
+for (const name of [
+  "raw get",
+  "raw write",
+  "identity graphql",
+  "identity list",
+] as const) {
   const heading = `## ${name}\n\n\`\`\`text\n`;
   const start = reference.indexOf(heading) + heading.length;
   const end = reference.indexOf("\n```", start);
   if (start < heading.length || end < start)
     throw new Error(`Missing ${name} reference`);
-  reference = reference.slice(0, start) + help[name] + reference.slice(end);
+  reference =
+    reference.slice(0, start) + commandHelp[name] + reference.slice(end);
+  const summary = commands
+    .find((command) => command.name === name)!
+    .summary.trim()
+    .slice(name.length)
+    .trim();
+  const row = new RegExp(`^\\| \`${name}\` \\| .* \\|$`, "m");
+  if (!row.test(reference)) throw new Error(`Missing ${name} summary row`);
+  reference = reference.replace(row, `| \`${name}\` | ${summary} |`);
 }
 expected.set(referencePath, reference);
 const hash = (text: string | Buffer): string =>

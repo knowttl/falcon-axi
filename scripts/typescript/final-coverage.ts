@@ -17,7 +17,7 @@ const digest = (value: string | Buffer): string =>
 const finalSeal =
   "e119af200b30eb18157b6bd0d670a940f9b1877971f515d07d3b7b6ab596983a";
 const corpusSeal =
-  "dcd1eb82785aa6ab92c04018b6c3e45ce76c81f93d7cd6e32ef04986fbf1ae75";
+  "9cd1ffe023a91fc805ba0e1877bb3a0ea4ec0c30c459f44fd39e1886796392f5";
 const groups = [
   ...baseline.groups,
   ...inventory.groups,

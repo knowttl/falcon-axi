@@ -1,17 +1,18 @@
 import { readFileSync } from "node:fs";
-import { CliError, object } from "./core.js";
+import { CliError, normalizeJsonNumber, object } from "./core.js";
 import { pythonJson } from "./cursor.js";
 import { Domain, text } from "./domain.js";
 import type { Output, RecordValue } from "./domain.js";
 import type { Invocation } from "./parser.js";
-import { Raw } from "./render.js";
+import { hasDuplicateJsonMembers, Raw } from "./render.js";
 import { seconds } from "./search.js";
 import { requestException } from "./transport/https.js";
 import {
   document,
   graphqlConnections,
-  parseQueryDocument,
+  parseGraphqlDocument,
 } from "./transport/search-authority.js";
+import { readOnly } from "./rtr-policy.js";
 import { observeRate, responseFailure } from "./auth.js";
 import { malformed } from "./response.js";
 
@@ -85,20 +86,50 @@ export function loadGraphqlQuery(value: string | undefined): string {
   } else {
     text = value;
   }
-  return parseQueryDocument(text);
+  return text;
 }
 export function loadGraphqlVariables(
   value: string | undefined,
+  mutation: boolean,
 ): Record<string, unknown> {
   if (value === undefined) return {};
   let parsed: unknown;
+  let changedNumber = false;
   try {
-    parsed = JSON.parse(value);
-  } catch {
+    parsed = JSON.parse(
+      value,
+      mutation
+        ? (_key: string, entry: unknown, context?: { source?: string }) => {
+            if (
+              typeof entry === "number" &&
+              (!context?.source ||
+                !Number.isFinite(entry) ||
+                Object.is(entry, -0) ||
+                normalizeJsonNumber(context.source) !==
+                  normalizeJsonNumber(JSON.stringify(entry)))
+            )
+              changedNumber = true;
+            return entry;
+          }
+        : undefined,
+    );
+    if (mutation && object(parsed) && hasDuplicateJsonMembers(value))
+      throw new CliError(
+        "VALIDATION_ERROR",
+        "--variables must have unique member names in every object",
+      );
+  } catch (error) {
+    if (error instanceof CliError) throw error;
     throw new CliError("VALIDATION_ERROR", "--variables must be a JSON object");
   }
   if (!object(parsed))
     throw new CliError("VALIDATION_ERROR", "--variables must be a JSON object");
+  if (changedNumber)
+    throw new CliError(
+      "VALIDATION_ERROR",
+      "--variables contains a number that would change when sent",
+      ["Use `falcon-axi raw write --body-file` to send exact JSON numbers"],
+    );
   return parsed;
 }
 const pageError = (
@@ -126,12 +157,26 @@ const pageError = (
 export function validateIdentity(invocation: Invocation): void {
   const { command, flags, id } = invocation;
   if (command.name === "identity graphql") {
-    invocation.graphqlQuery = loadGraphqlQuery(flags.get("--query"));
-    loadGraphqlVariables(flags.get("--variables"));
-    if (flags.has("--limit") || flags.has("--cursor") || flags.has("--all")) {
-      const { connections, alias, directive, duplicate } = graphqlConnections(
-        invocation.graphqlQuery,
+    const parsed = parseGraphqlDocument(loadGraphqlQuery(flags.get("--query")));
+    const { source, mutation } = parsed;
+    const variables = loadGraphqlVariables(flags.get("--variables"), mutation);
+    invocation.graphqlDocument = { ...parsed, variables };
+    const paging =
+      flags.has("--limit") || flags.has("--cursor") || flags.has("--all");
+    if (mutation && paging)
+      throw new CliError(
+        "VALIDATION_ERROR",
+        "--limit, --cursor, and --all apply only to query operations",
+        ["A mutation is sent once and is never paged or replayed"],
       );
+    if (mutation && readOnly())
+      throw new CliError(
+        "READ_ONLY_VIOLATION",
+        "FALCON_AXI_READ_ONLY forbids GraphQL mutations",
+      );
+    if (paging) {
+      const { connections, alias, directive, duplicate } =
+        graphqlConnections(source);
       if (connections.length !== 1 || alias || directive || duplicate)
         pageError(connections.length, alias, directive, duplicate);
     }
@@ -178,20 +223,12 @@ const summary = (node: RecordValue): RecordValue => ({
 export async function identity(domain: Domain): Promise<Output> {
   const { command, flags, id, limit } = domain.invocation;
   if (command.name === "identity graphql") {
-    const query = domain.invocation.graphqlQuery!;
-    const variables = loadGraphqlVariables(flags.get("--variables"));
-    const { connections, alias, directive, duplicate } =
-      graphqlConnections(query);
-    const page =
-      connections.length === 1 && !alias && !directive && !duplicate
-        ? connections[0]
-        : undefined;
-    if (
-      (flags.has("--limit") || flags.has("--cursor") || flags.has("--all")) &&
-      !page
-    )
-      pageError(connections.length, alias, directive, duplicate);
-    const read = async (
+    const {
+      source: query,
+      mutation,
+      variables,
+    } = domain.invocation.graphqlDocument!;
+    const sendDocument = async (
       sent: Record<string, unknown>,
     ): Promise<RecordValue> => {
       const response = await requestException(
@@ -203,31 +240,36 @@ export async function identity(domain: Domain): Promise<Output> {
         domain.signal,
       );
       observeRate(domain.session, response);
-      const subject = "the Identity Protection query";
+      const subject = mutation
+        ? "the Identity Protection mutation"
+        : "the Identity Protection query";
       const scopes = ["Identity Protection GraphQL:write"];
       if (response.status === 403)
         throw new CliError(
           "SCOPE_DENIED",
-          `this API client is not permitted to read ${subject}`,
+          `this API client is not permitted to ${mutation ? "run" : "read"} ${subject}`,
           [
             `Grant ${scopes[0]} to the API client in the Falcon console under Support and resources > API clients and keys`,
-            "The GraphQL scope is labelled write because Falcon requires it even for read-only queries; identity graphql sends only documents whose operations are queries",
+            "Falcon requires the GraphQL write scope for queries as well as mutations",
             "The selected fields may also require Identity Protection Entities:read, Identity Protection Timeline:read, Identity Protection Assessment:read, or Identity Protection Detections:read",
             "The Identity Protection scopes appear in the console only for tenants licensed for Falcon Identity Protection",
             "Run `falcon-axi scopes` for the matrix",
           ],
           { required_scopes: scopes },
         );
-      if (response.status !== 200)
+      const rejectedMutation = mutation && response.status === 400;
+      if (response.status !== 200 && !rejectedMutation)
         responseFailure(
           response,
           subject,
           false,
           false,
           "api_preempt_proxy_post_graphql",
+          !mutation,
         );
       const body = mapping(response.body);
       if (
+        rejectedMutation ||
         (Object.hasOwn(body, "errors") &&
           (!Array.isArray(body.errors) || body.errors.length > 0)) ||
         !object(body.data)
@@ -235,9 +277,17 @@ export async function identity(domain: Domain): Promise<Output> {
         try {
           malformed(
             response,
-            `Falcon reported an error while answering the Identity Protection query for ${subject}`,
+            rejectedMutation
+              ? `Falcon rejected the supplied GraphQL document for ${subject}`
+              : `Falcon reported an error while answering ${subject}`,
             [
-              "Retry shortly",
+              ...(rejectedMutation
+                ? [
+                    "Check the supplied document and variables against the tenant's GraphQL schema",
+                  ]
+                : mutation
+                  ? []
+                  : ["Retry shortly"]),
               "Quote the trace_id when opening a CrowdStrike support case",
             ],
           );
@@ -256,7 +306,39 @@ export async function identity(domain: Domain): Promise<Output> {
       }
       return body.data as RecordValue;
     };
-    if (!page) return { value: { data: await read(variables) }, help: [] };
+    if (mutation) {
+      try {
+        return { value: { data: await sendDocument(variables) }, help: [] };
+      } catch (error) {
+        const reconcile = "Reconcile the target before retrying";
+        if (!(error instanceof CliError))
+          throw new CliError(
+            "UNKNOWN",
+            "the GraphQL mutation outcome is unknown",
+            [reconcile],
+          );
+        if (error.code === "READ_ONLY_VIOLATION") throw error;
+        throw new CliError(
+          error.code,
+          error.message,
+          [reconcile, ...(error.code === "WAIT_TIMEOUT" ? [] : error.help)],
+          error.details,
+        );
+      }
+    }
+    const { connections, alias, directive, duplicate } =
+      graphqlConnections(query);
+    const page =
+      connections.length === 1 && !alias && !directive && !duplicate
+        ? connections[0]
+        : undefined;
+    if (
+      (flags.has("--limit") || flags.has("--cursor") || flags.has("--all")) &&
+      !page
+    )
+      pageError(connections.length, alias, directive, duplicate);
+    if (!page)
+      return { value: { data: await sendDocument(variables) }, help: [] };
     const context = domain.cursor(
       "api_preempt_proxy_post_graphql",
       pythonJson(
@@ -302,7 +384,7 @@ export async function identity(domain: Domain): Promise<Output> {
         [page.first]: size,
       };
       if (after !== undefined) sent[page.after] = after;
-      const pageData = await read(sent);
+      const pageData = await sendDocument(sent);
       const connection = mapping(pageData[page.key]);
       const nodeRows = page.nodes ? connection[page.nodes] : undefined;
       const edgeRows = page.edges ? connection[page.edges] : undefined;
@@ -382,7 +464,7 @@ export async function identity(domain: Domain): Promise<Output> {
         `this API client is not permitted to read ${subject}`,
         [
           `Grant ${scopes.join(" and ")} to the API client in the Falcon console under Support and resources > API clients and keys`,
-          "The GraphQL scope is labelled write because Falcon requires it even for read-only queries; falcon-axi sends only its own fixed read queries (captain exception N2)",
+          "Falcon requires the GraphQL write scope even for the fixed read-only query this command sends (captain exception N2)",
           "The Identity Protection scopes appear in the console only for tenants licensed for Falcon Identity Protection",
           "Run `falcon-axi scopes` for the matrix",
         ],

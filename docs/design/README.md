@@ -37,9 +37,8 @@ What is shipped:
   exception N1 admits; see the [search contract](v1.md#43-ng-siem-search-was-excluded-on-the-credential-scope-test-and-captain-exception-n1-reversed-it) and [output contract](v1.md#102-default-schemas) for diagnostics;
 - Falcon Intelligence: `actor list`, `actor show` (including `--mitre` for JSON ATT&CK mappings),
   `report list`, and `report show`, with FQL filters and cursor pagination on lists;
-- the Identity Protection directory and timeline: `identity list`, `identity show`, and
-  `identity timeline`, sending only fixed read-only GraphQL query documents under captain exception
-  N2, plus `identity graphql` for a caller document that parses as exactly one query operation;
+- the Identity Protection directory and timeline: `identity list`, `identity show`, and `identity timeline`.
+  See the [GraphQL contract](v1.md#44-the-identity-protection-directory-was-excluded-on-the-credential-scope-test-and-captain-exception-n2-reversed-it) for fixed queries and `identity graphql` passthrough.
 - `identity assessment [--domain <name>]`, a fixed read-only security-assessment query under N2,
   and [Identity Protection sensor commands](../commands.md#identity-sensor-list), ordinary REST reads;
 - identity-aware detections (`detection list --product idp`, with account and source-endpoint
@@ -88,7 +87,6 @@ What is shipped:
 
 Tenant discovery and a dedicated Identity Protection incident query command remain absent.
 Dedicated commands for containment, ingest, report PDF, and rule-file download remain absent.
-Gated raw writes can reach authorized mutation routes.
 See the [Identity Protection GraphQL contract](v1.md#gated-traffic-inspection-exclusion-removal) for the dedicated traffic exclusion removal.
 The capability inventory and shipped boundaries are in [v1 section 1.5](v1.md#15-command-surface-classes-without-a-dedicated-command).
 The stance is [v1 section 0](v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions).
