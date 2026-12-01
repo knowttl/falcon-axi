@@ -534,7 +534,11 @@ export async function rawRun(
       reconcileHelp,
       { status: response.status },
     );
-  if (response.status < 200 || response.status >= 300)
-    throw failure(response, reconcileHelp);
+  if (response.status < 200 || response.status >= 300) {
+    const error = failure(response);
+    throw reconcileHelp
+      ? new CliError(error.code, error.message, reconcileHelp, error.details)
+      : error;
+  }
   process.stdout.write(render(present(response), [], true));
 }

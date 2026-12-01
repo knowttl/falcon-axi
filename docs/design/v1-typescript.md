@@ -199,7 +199,7 @@ Neither fs-ext nor fs-native-extensions was adopted.
 `src/transport/raw-authority.ts` owns the route syntax rules and the 4 MiB response ceiling; the HTTPS sink revalidates the route for every raw request.
 Any syntactically valid Falcon path is available for GET or writes, subject to Falcon authorization.
 `rawRun` sends a raw write on its own path without `runGatedWrite`, so it needs no profile opt-in, preview, confirmation, grant, or journal (`v1.md` §0, §17.18).
-`validateRawInvocation` refuses a raw write when `FALCON_AXI_READ_ONLY` is set, and the HTTPS sink refuses a non-GET raw request again under the same setting.
+`validateRawInvocation` refuses a raw write when `FALCON_AXI_READ_ONLY` is set to `1` or `true`, and the HTTPS sink refuses a non-GET raw request again under the same setting.
 Raw writes are never replayed.
 `runGatedWrite` stays the write gate for `identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove`, and reuses the RTR journal adapter, so gated execution needs Linux x64; previews stay local.
 `identity graphql` mutations travel on the `graphql-query` sink tag with a prepared mutation flag that disables replay and that the sink checks against the re-parsed body.

@@ -751,8 +751,10 @@ export function requestException(
         typeof authority.query !== "string"
       )
         invalid();
-      body = graphqlQueryBody(authority.query!, authority.variables ?? {});
-      mutation = acceptedGraphqlBody(body) === "mutation";
+      ({ body, mutation } = graphqlQueryBody(
+        authority.query!,
+        authority.variables ?? {},
+      ));
     } else {
       if (
         keys.some((key) => !["document", "variables"].includes(key)) ||
@@ -821,8 +823,7 @@ export function requestException(
     id !== "StartSearchV1" &&
       descriptor.effect !== "malquery-search" &&
       descriptor.effect !== "identity-policy-write" &&
-      exception !== "identity-graphql-write" &&
-      !mutation,
+      exception !== "identity-graphql-write",
   );
 }
 

@@ -325,18 +325,32 @@ for (const [profile, why] of [
 
 test("raw write sends with an environment profile", async () => {
   recordedResponse("POST /example/entities/things/v1", 200, {}, true);
-  const result = await run([
-    "raw",
-    "write",
-    "--method",
-    "POST",
-    "--path",
-    "/example/entities/things/v1",
-  ]);
+  const result = await run(
+    [
+      "raw",
+      "write",
+      "--method",
+      "POST",
+      "--path",
+      "/example/entities/things/v1",
+    ],
+    {
+      FALCON_AXI_PROFILE: undefined,
+      FALCON_AXI_CLIENT_ID: "synthetic-raw-env-client",
+      FALCON_AXI_CLIENT_SECRET: "synthetic-raw-env-secret",
+    },
+  );
   assert.equal(result.code, 0, result.stdout);
-  assert.equal(requests().length, 1);
-  assert.equal(requests()[0]!.method, "POST");
-  assert.equal(requests()[0]!.url, "/example/entities/things/v1");
+  assert.deepEqual(
+    wire.map(({ method, url }) => [method, url]),
+    [
+      ["POST", "/oauth2/token"],
+      ["POST", "/example/entities/things/v1"],
+    ],
+  );
+  const form = new URLSearchParams(wire[0]!.body);
+  assert.equal(form.get("client_id"), "synthetic-raw-env-client");
+  assert.equal(form.get("client_secret"), "synthetic-raw-env-secret");
 });
 
 test("raw write sends the method, path, query and body once without a preview or journal", async () => {
@@ -588,20 +602,19 @@ for (const clientId of ["status", "content_type", "body", "PATCH"])
     };
     document.profiles.ops.clientId = clientId;
     await writeFile(config, JSON.stringify(document));
-    recordedResponse(
-      "PATCH /example/entities/things/v1",
-      200,
-      { note: "PATCH" },
-      true,
-    );
+    dynamicResponse("PATCH /example/entities/things/v1", () => ({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: { note: "PATCH" },
+    }));
     const result = await run(writeArgs("ops"), await state());
     assert.equal(result.code, 0, result.stdout);
     const output = value(result.stdout);
     assert.equal(output.status, 200);
-    assert.ok(Object.hasOwn(output, "content_type"));
-    assert.ok(Object.hasOwn(output, "body"));
-    if (clientId === "PATCH")
-      assert.equal((output.body as Record<string, unknown>).note, "[redacted]");
+    assert.equal(output.content_type, "application/json");
+    assert.deepEqual(output.body, {
+      note: clientId === "PATCH" ? "[redacted]" : "PATCH",
+    });
   });
 
 for (const method of ["GET", "PATCH"])
@@ -961,19 +974,25 @@ test("the transport sink refuses a raw write when FALCON_AXI_READ_ONLY is set", 
   assert.equal(wire.length, 0);
 });
 
-test("raw write reports an upstream failure once with reconcile help", async () => {
-  const file = await body();
-  recordedResponse("PATCH /example/entities/things/v1", 503, {}, true);
-  const result = await run(
-    writeArgs("ops", "--body-file", file),
-    await state(),
-  );
-  assert.equal(result.code, 1, result.stdout);
-  assert.equal(value(result.stdout).code, "UPSTREAM_UNAVAILABLE");
-  assert.match(result.stdout, /Reconcile the target before retrying/);
-  assert.doesNotMatch(result.stdout, /Retry shortly/);
-  assert.equal(requests().length, 1);
-});
+for (const [status, code] of [
+  [302, "ORIGIN_NOT_ALLOWED"],
+  [500, "UPSTREAM_ERROR"],
+  [503, "UPSTREAM_UNAVAILABLE"],
+] as const)
+  test(`raw write reports HTTP ${status} once with reconcile help`, async () => {
+    const file = await body();
+    recordedResponse("PATCH /example/entities/things/v1", status, {}, true);
+    const result = await run(
+      writeArgs("ops", "--body-file", file),
+      await state(),
+    );
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(value(result.stdout).code, code);
+    assert.equal(value(result.stdout).upstream_status, status);
+    assert.match(result.stdout, /Reconcile the target before retrying/);
+    assert.doesNotMatch(result.stdout, /Retry shortly/);
+    assert.equal(requests().length, 1);
+  });
 
 for (const status of [200, 403])
   test(`raw get redacts secret assignments in text response ${status}`, async () => {

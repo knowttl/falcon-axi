@@ -88,7 +88,7 @@ What is shipped:
 
 Tenant discovery and a dedicated Identity Protection incident query command remain absent.
 Dedicated commands for containment, ingest, report PDF, and rule-file download remain absent.
-Ungated raw writes and `identity graphql` mutations can reach authorized mutation routes unless `FALCON_AXI_READ_ONLY` is set.
+Ungated raw writes and `identity graphql` mutations can reach authorized mutation routes unless `FALCON_AXI_READ_ONLY` is set to `1` or `true`.
 See the [Identity Protection GraphQL contract](v1.md#gated-traffic-inspection-exclusion-removal) for the dedicated traffic exclusion removal.
 The capability inventory and shipped boundaries are in [v1 section 1.5](v1.md#15-command-surface-classes-without-a-dedicated-command).
 The stance is [v1 section 0](v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions).

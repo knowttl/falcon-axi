@@ -6,7 +6,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 ## v1 stance
 
-**`docs/design/v1.md` §0 owns the stance: reads and writes are both in scope, every dedicated write command uses the write gate, and the passthrough commands (`raw get`, `raw write`, `identity graphql`) send writes as freely as reads unless `FALCON_AXI_READ_ONLY` is set to a true value.**
+**`docs/design/v1.md` §0 owns the stance: reads and writes are both in scope, every dedicated write command uses the write gate, and the passthrough commands (`raw get`, `raw write`, `identity graphql`) send writes as freely as reads unless `FALCON_AXI_READ_ONLY` is set to `1` or `true`.**
 The generated command reference in `docs/commands.md` owns delivery status.
 A new write command needs its operation evidenced and its own review.
 The shipped registry and its gates stay until that review.
@@ -31,7 +31,7 @@ Three consequences that catch people out:
   The `graphql-query` allowlist is exactly `api_preempt_proxy_post_graphql`, sealed the same way to
   `Identity Protection GraphQL:write`.
   GraphQL queries reach it through the registered or parser-checked document paths specified in `docs/design/v1.md` §3.3 property 8.
-  Those paths refuse subscriptions, multi-operation documents, and unparseable documents before send; a caller-written `identity graphql` mutation is sent once, never replayed or paged, and refused when `FALCON_AXI_READ_ONLY` is set.
+  Those paths refuse subscriptions, multi-operation documents, and unparseable documents before send; a caller-written `identity graphql` mutation is sent once, never replayed or paged, and refused when `FALCON_AXI_READ_ONLY` is set to `1` or `true`.
   N4 seals `malquery-search` to exactly `PostMalQueryExactSearchV1` and `PostMalQueryFuzzySearchV1`,
   with `MalQuery:write`, canonical POST routes, validated literal patterns, and bounded results rechecked at the sink.
   N3 separately seals its guarded RTR lifecycle (§4.5); N4 admits no hunt, multidownload, or sample download.

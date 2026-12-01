@@ -100,7 +100,7 @@ export function parseGraphqlDocument(text: string): {
   const operation = operations[0]?.operation;
   if (operation !== "query" && operation !== "mutation")
     throw new CliError(
-      "VALIDATION_ERROR",
+      "READ_ONLY_VIOLATION",
       "identity graphql sends only query and mutation operations",
       ["A subscription is refused and is not sent"],
     );
@@ -310,14 +310,12 @@ export function graphqlConnections(text: string): {
     ...(duplicate === undefined ? {} : { duplicate }),
   };
 }
-export function graphqlQueryBody(
-  query: string,
-  variables: unknown,
-): { query: string; variables: Record<string, unknown> } {
+export function graphqlQueryBody(query: string, variables: unknown) {
   if (!object(variables)) throw refused();
+  const { source, mutation } = parseGraphqlDocument(query);
   return {
-    query: parseGraphqlDocument(query).source,
-    variables: { ...variables },
+    body: { query: source, variables: { ...variables } },
+    mutation,
   };
 }
 export function acceptedGraphqlBody(

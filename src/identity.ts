@@ -127,10 +127,9 @@ const pageError = (
 export function validateIdentity(invocation: Invocation): void {
   const { command, flags, id } = invocation;
   if (command.name === "identity graphql") {
-    const { source, mutation } = parseGraphqlDocument(
-      loadGraphqlQuery(flags.get("--query")),
-    );
-    invocation.graphqlQuery = source;
+    const parsed = parseGraphqlDocument(loadGraphqlQuery(flags.get("--query")));
+    invocation.graphqlDocument = parsed;
+    const { source, mutation } = parsed;
     loadGraphqlVariables(flags.get("--variables"));
     const paging =
       flags.has("--limit") || flags.has("--cursor") || flags.has("--all");
@@ -146,9 +145,8 @@ export function validateIdentity(invocation: Invocation): void {
         "FALCON_AXI_READ_ONLY forbids GraphQL mutations",
       );
     if (paging) {
-      const { connections, alias, directive, duplicate } = graphqlConnections(
-        invocation.graphqlQuery,
-      );
+      const { connections, alias, directive, duplicate } =
+        graphqlConnections(source);
       if (connections.length !== 1 || alias || directive || duplicate)
         pageError(connections.length, alias, directive, duplicate);
     }
@@ -195,20 +193,9 @@ const summary = (node: RecordValue): RecordValue => ({
 export async function identity(domain: Domain): Promise<Output> {
   const { command, flags, id, limit } = domain.invocation;
   if (command.name === "identity graphql") {
-    const query = domain.invocation.graphqlQuery!;
+    const { source: query, mutation } = domain.invocation.graphqlDocument!;
     const variables = loadGraphqlVariables(flags.get("--variables"));
-    const { connections, alias, directive, duplicate } =
-      graphqlConnections(query);
-    const page =
-      connections.length === 1 && !alias && !directive && !duplicate
-        ? connections[0]
-        : undefined;
-    if (
-      (flags.has("--limit") || flags.has("--cursor") || flags.has("--all")) &&
-      !page
-    )
-      pageError(connections.length, alias, directive, duplicate);
-    const read = async (
+    const sendDocument = async (
       sent: Record<string, unknown>,
     ): Promise<RecordValue> => {
       const response = await requestException(
@@ -220,12 +207,14 @@ export async function identity(domain: Domain): Promise<Output> {
         domain.signal,
       );
       observeRate(domain.session, response);
-      const subject = "the Identity Protection query";
+      const subject = mutation
+        ? "the Identity Protection mutation"
+        : "the Identity Protection query";
       const scopes = ["Identity Protection GraphQL:write"];
       if (response.status === 403)
         throw new CliError(
           "SCOPE_DENIED",
-          `this API client is not permitted to read ${subject}`,
+          `this API client is not permitted to ${mutation ? "run" : "read"} ${subject}`,
           [
             `Grant ${scopes[0]} to the API client in the Falcon console under Support and resources > API clients and keys`,
             "Falcon requires the GraphQL write scope for queries as well as mutations",
@@ -235,7 +224,7 @@ export async function identity(domain: Domain): Promise<Output> {
           ],
           { required_scopes: scopes },
         );
-      if (response.status !== 200)
+      if (response.status !== 200 && response.status !== 400)
         responseFailure(
           response,
           subject,
@@ -245,6 +234,7 @@ export async function identity(domain: Domain): Promise<Output> {
         );
       const body = mapping(response.body);
       if (
+        response.status === 400 ||
         (Object.hasOwn(body, "errors") &&
           (!Array.isArray(body.errors) || body.errors.length > 0)) ||
         !object(body.data)
@@ -252,9 +242,13 @@ export async function identity(domain: Domain): Promise<Output> {
         try {
           malformed(
             response,
-            `Falcon reported an error while answering the Identity Protection query for ${subject}`,
+            response.status === 400
+              ? `Falcon rejected the supplied GraphQL document for ${subject}`
+              : `Falcon reported an error while answering ${subject}`,
             [
-              "Retry shortly",
+              response.status === 400
+                ? "Check the supplied document and variables against the tenant's GraphQL schema"
+                : "Retry shortly",
               "Quote the trace_id when opening a CrowdStrike support case",
             ],
           );
@@ -273,7 +267,45 @@ export async function identity(domain: Domain): Promise<Output> {
       }
       return body.data as RecordValue;
     };
-    if (!page) return { value: { data: await read(variables) }, help: [] };
+    if (mutation) {
+      try {
+        return { value: { data: await sendDocument(variables) }, help: [] };
+      } catch (error) {
+        const reconcile = "Reconcile the target before retrying";
+        if (!(error instanceof CliError))
+          throw new CliError(
+            "UNKNOWN",
+            "the GraphQL mutation outcome is unknown",
+            [reconcile],
+          );
+        throw new CliError(
+          error.code,
+          error.message,
+          [
+            reconcile,
+            ...(error.code === "SCOPE_DENIED" || error.code === "AUTH_FAILED"
+              ? error.help
+              : error.details.trace_id
+                ? ["Quote the trace_id when opening a CrowdStrike support case"]
+                : []),
+          ],
+          error.details,
+        );
+      }
+    }
+    const { connections, alias, directive, duplicate } =
+      graphqlConnections(query);
+    const page =
+      connections.length === 1 && !alias && !directive && !duplicate
+        ? connections[0]
+        : undefined;
+    if (
+      (flags.has("--limit") || flags.has("--cursor") || flags.has("--all")) &&
+      !page
+    )
+      pageError(connections.length, alias, directive, duplicate);
+    if (!page)
+      return { value: { data: await sendDocument(variables) }, help: [] };
     const context = domain.cursor(
       "api_preempt_proxy_post_graphql",
       pythonJson(
@@ -319,7 +351,7 @@ export async function identity(domain: Domain): Promise<Output> {
         [page.first]: size,
       };
       if (after !== undefined) sent[page.after] = after;
-      const pageData = await read(sent);
+      const pageData = await sendDocument(sent);
       const connection = mapping(pageData[page.key]);
       const nodeRows = page.nodes ? connection[page.nodes] : undefined;
       const edgeRows = page.edges ? connection[page.edges] : undefined;

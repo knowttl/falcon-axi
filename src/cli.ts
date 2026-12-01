@@ -252,7 +252,7 @@ export async function main(argv: string[], bin?: string): Promise<number> {
         render(
           {
             posture: new Raw(
-              "registered commands are read-only except NGSIEM:write for search lifecycle and identity activity (N1), Identity Protection GraphQL:write for fixed reads and caller-written query or mutation documents (N2), guarded RTR execution (N3), and bounded MalQuery searches (N4); identity rule create and identity rule delete use Identity Protection Policy Rules:write behind the same write gate; identity traffic-exclusion remove sends one fixed Identity Protection GraphQL mutation behind that gate; raw writes (N5) and identity graphql mutations are sent without the write gate unless FALCON_AXI_READ_ONLY is set",
+              "registered commands are read-only except NGSIEM:write for search lifecycle and identity activity (N1), Identity Protection GraphQL:write for fixed reads and caller-written query or mutation documents (N2), guarded RTR execution (N3), and bounded MalQuery searches (N4); identity rule create and identity rule delete use Identity Protection Policy Rules:write behind the same write gate; identity traffic-exclusion remove sends one fixed Identity Protection GraphQL mutation behind that gate; raw writes (N5) and identity graphql mutations are sent without the write gate unless FALCON_AXI_READ_ONLY is set to 1 or true",
             ),
             scopes: [...groups].map(([scope, names]) => ({
               scope,

@@ -1512,8 +1512,8 @@
   },
   {
     "name": "scopes",
-    "definitionSha256": "cef36efe65cfb2a3c88e4661551cb95647248bdd3af5e2e071da26fe7e1a91e4",
-    "expectedSha256": "bce2e9007978ce1bfb2b0f5eac59d9009e6cf6eb36cc095a91624add9211dd3f"
+    "definitionSha256": "93ba8e1f147cdd2f91273e3dd6830538268a58fe59592fe8ed23840021e73cd0",
+    "expectedSha256": "057c32326455244c15418325c172e433344fec73a507832b1c5cd45ccd57e6e2"
   },
   {
     "name": "search-start-scope-denied",
