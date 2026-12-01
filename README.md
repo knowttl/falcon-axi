@@ -15,8 +15,9 @@ Python 0.9.0 remains available from its [release source](https://github.com/know
 Raw Falcon APIs leave agents stitching together routes, pagination, and large product-specific responses.
 falcon-axi provides verified routes, bounded pages, compact TOON output, and actionable next-step hints.
 Reads and writes are both in scope wherever the Falcon API offers them.
-Every write uses the [write gate](docs/design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions): a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and the write journal; the read-only switch wins.
-The `raw write` confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
+Every dedicated write command uses the [write gate](docs/design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions): a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and the write journal; the read-only switch wins.
+The gated confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
+The passthrough commands `raw write` and `identity graphql` send writes and mutations as freely as reads, with no write gate; set `FALCON_AXI_READ_ONLY=1` to refuse them.
 The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
 For `raw get`, the caller must choose a documented read route; GET routes are not checked for side effects.
 This release does not add a write command.
@@ -88,13 +89,13 @@ Run any command with `--help` for arguments, limits, and examples.
 | `account`, `asset`, `application`, `login`, `iot`, `host-group` | Discover inventory and group membership | Read | [Inventory](docs/commands.md#account-list) |
 | `vuln`, `cve` | Spotlight findings and CVE intelligence | Read | [Vulnerabilities](docs/commands.md#vuln-list) |
 | `actor`, `report`, `malware`, `indicator`, `ioc`, `sandbox`, `quarantine` | Threat intelligence, observed indicators, and file metadata | Read | [Intelligence](docs/commands.md#actor-list) |
-| `identity` | Directory risk, activity, assessment, sensors, rules, and reviewed GraphQL queries | Read; `activity` starts a search, and `rule create`, `rule delete`, and `traffic-exclusion remove` use the write gate | [Identity](docs/commands.md#identity-list) |
+| `identity` | Directory risk, activity, assessment, sensors, rules, and caller-written GraphQL queries or mutations | Read; `activity` starts a search, `graphql` can send an ungated mutation, and `rule create`, `rule delete`, and `traffic-exclusion remove` use the write gate | [Identity](docs/commands.md#identity-list) |
 | `search`, `malquery` | NG-SIEM jobs and bounded malware-pattern searches | Read and search lifecycle | [Search](docs/commands.md#search-start), [MalQuery](docs/commands.md#malquery-search) |
 | `container`, `image`, `serverless`, `cloud-asset`, `iom`, `cloud-risk` | Workloads, cloud inventory, and misconfigurations | Read | [Cloud](docs/commands.md#cloud-asset-list) |
 | `classification`, `data-policy`, `policy`, `exclusion`, `firewall`, `ioa`, `correlation-rule` | Security configuration and rule inventories | Read | [Policies](docs/commands.md#policy-list) |
 | `shield`, `file-change`, `case`, `sensor-usage`, `recon-rule`, `recon-notification`, `recon-record` | Posture, change history, cases, usage, and Recon | Read | [Posture](docs/commands.md#shield-list) |
 | `rtr` | Passive session history and guarded read-only commands | Read; execution opens a session | [RTR](docs/read-only.md#rtr-operator-guidance) |
-| `raw` | Send a GET to a validated Falcon API path or send a guarded raw write | Caller selects a read-only GET; `raw write` can change tenant state | [Raw API](docs/read-only.md#raw-api) |
+| `raw` | Send a GET or a write to a validated Falcon API path | Caller selects a read-only GET; `raw write` changes tenant state without the write gate | [Raw API](docs/read-only.md#raw-api) |
 | `auth`, `profile`, `config`, `scopes`, `setup` | Credential diagnostics, permissions, and agent setup | Read; `setup hooks` writes local agent settings | [Setup](docs/commands.md#setup) |
 
 ## Safety
@@ -104,7 +105,8 @@ What ships today is below.
 Registered commands can create NG-SIEM jobs, run bounded MalQuery searches, and open guarded RTR sessions; raw requests depend on the selected route.
 RTR previews locally; execution requires profile opt-in, a fixed command allowlist, `--execute`, and exact `--confirm`.
 `raw get` sends a GET to any validated Falcon API path; choose a route documented by CrowdStrike as a read.
-`raw write` sends one POST, PUT, PATCH or DELETE only when the file profile sets `writes.allowWrites` and lists `raw-write` in `writes.operations`, after a preview, with `--execute` and exact `--confirm`, and with a mandatory journal entry.
+`raw write` sends one POST, PUT, PATCH or DELETE with no profile opt-in, preview, confirmation, or journal, and never replays it.
+`identity graphql` sends one caller-written query or mutation the same way.
 Falcon authorizes the selected route using the API client's scopes.
 Raw output preserves fields while redacting secrets in their names and values.
 Set `FALCON_AXI_READ_ONLY=1` to block the operations listed in [shipped enforcement](docs/read-only.md).
@@ -137,9 +139,9 @@ Run `falcon-axi config path` to inspect config and journal paths.
 | `FALCON_AXI_CLIENT_ID` | Environment profile client ID | Unset |
 | `FALCON_AXI_CLIENT_SECRET` | Environment profile secret / default SecretRef | Unset |
 | `FALCON_AXI_PROXY_URL` | HTTPS proxy URL | Direct connection |
-| `FALCON_AXI_READ_ONLY` | Block search lifecycle, MalQuery search, RTR execution, and raw writes | `false`; enable with `1` / `true` |
-| `FALCON_AXI_WRITE_LOG` | Mandatory RTR and raw write execution journal | State directory `writes.log` |
-| `FALCON_AXI_CREDENTIAL_REVISION` | Host-supplied `<credential-id>:<revision>` bound into `raw write` confirmations | Unset |
+| `FALCON_AXI_READ_ONLY` | Block search lifecycle, MalQuery search, RTR execution, gated writes, raw writes, and `identity graphql` mutations | `false`; enable with `1` / `true` |
+| `FALCON_AXI_WRITE_LOG` | Mandatory RTR and gated write execution journal | State directory `writes.log` |
+| `FALCON_AXI_CREDENTIAL_REVISION` | Host-supplied `<credential-id>:<revision>` bound into gated write confirmations | Unset |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Absolute POSIX config / state roots | `~/.config`, `~/.local/state` |
 | `APPDATA`, `LOCALAPPDATA` | Windows config / state roots | `~/AppData/Roaming`, `~/AppData/Local` |
 | `HOME` | Home directory for session integrations | OS home directory |

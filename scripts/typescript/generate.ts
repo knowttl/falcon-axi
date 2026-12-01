@@ -103,13 +103,23 @@ reference = reference
     helpAnchor,
     `\n\n## ${removalName}\n\n\`\`\`text\n${help[removalName]}\n\`\`\`\n\n## ioc list\n`,
   );
-for (const name of ["raw get", "raw write"] as const) {
+const passthroughHelp: Record<string, string> = { ...help, ...searchHelp };
+for (const name of ["raw get", "raw write", "identity graphql"] as const) {
   const heading = `## ${name}\n\n\`\`\`text\n`;
   const start = reference.indexOf(heading) + heading.length;
   const end = reference.indexOf("\n```", start);
   if (start < heading.length || end < start)
     throw new Error(`Missing ${name} reference`);
-  reference = reference.slice(0, start) + help[name] + reference.slice(end);
+  reference =
+    reference.slice(0, start) + passthroughHelp[name] + reference.slice(end);
+  const summary = commands
+    .find((command) => command.name === name)!
+    .summary.trim()
+    .slice(name.length)
+    .trim();
+  const row = new RegExp(`^\\| \`${name}\` \\| .* \\|$`, "m");
+  if (!row.test(reference)) throw new Error(`Missing ${name} summary row`);
+  reference = reference.replace(row, `| \`${name}\` | ${summary} |`);
 }
 expected.set(referencePath, reference);
 const hash = (text: string | Buffer): string =>

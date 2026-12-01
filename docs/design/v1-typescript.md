@@ -197,9 +197,12 @@ Neither fs-ext nor fs-native-extensions was adopted.
 
 `src/raw.ts` implements `raw get` and `raw write` (captain exception N5, `v1.md` §4.7) outside the operation registry.
 `src/transport/raw-authority.ts` owns the route syntax rules and the 4 MiB response ceiling; the HTTPS sink revalidates the route for every raw request.
-Any syntactically valid Falcon path is available for GET or gated writes, subject to Falcon authorization.
-A non-GET raw request is accepted only with a single-use grant minted in `src/raw.ts` after the profile, confirmation and journal gates, bound to origin, method, path with query, and body; read-only mode is checked again at consumption.
-Raw writes are never replayed and reuse the RTR journal adapter, so execution needs Linux x64; previews stay local.
+Any syntactically valid Falcon path is available for GET or writes, subject to Falcon authorization.
+`rawRun` sends a raw write on its own path without `runGatedWrite`, so it needs no profile opt-in, preview, confirmation, grant, or journal (`v1.md` §0, §17.18).
+`validateRawInvocation` refuses a raw write when `FALCON_AXI_READ_ONLY` is set, and the HTTPS sink refuses a non-GET raw request again under the same setting.
+Raw writes are never replayed.
+`runGatedWrite` stays the write gate for `identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove`, and reuses the RTR journal adapter, so gated execution needs Linux x64; previews stay local.
+`identity graphql` mutations travel on the `graphql-query` sink tag with a prepared mutation flag that disables replay and that the sink checks against the re-parsed body.
 Query input and secret restrictions are specified in `v1.md` §4.7.
 Successful bodies are parsed as JSON when possible, redacted with the shared redactor, and encoded as TOON; non-JSON text is printed as a redacted string and binary bodies are refused.
 Upstream failures keep their status and redacted body under `upstream_status` and `upstream_body`.

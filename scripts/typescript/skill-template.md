@@ -2,7 +2,7 @@
 name: falcon-axi
 description: >-
   Inspect CrowdStrike Falcon detections, hosts, accounts, vulnerabilities, identity, and search results.
-  Reads and writes are in scope; every write uses the write gate, and a new write command needs its own review.
+  Reads and writes are in scope; dedicated writes use the write gate, raw writes and GraphQL mutations are ungated, and a new write command needs its own review.
 ---
 
 # falcon-axi
@@ -13,20 +13,21 @@ Run `uvx falcon-axi ...` without a global install.
 
 ## Write gate
 
-The design stance is that reads and writes are both in scope, and every write uses the write gate.
+The design stance is that reads and writes are both in scope, and every dedicated write command uses the write gate.
 The gate requires a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and a journal; `FALCON_AXI_READ_ONLY=1` wins.
-The `raw write` confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
+The gated confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
+`raw write` and `identity graphql` mutations are passthrough writes: they are sent at once with no opt-in, preview, confirmation, or journal, and `FALCON_AXI_READ_ONLY=1` refuses them.
 The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
 `raw get` sends only GET requests to validated routes. It is not guaranteed free of side effects.
 A new write command needs its operation evidenced and its own review.
 Dedicated commands do not change a host, detection, policy, or identity.
-Tenant-side effects are NG-SIEM jobs, guarded RTR execution, bounded MalQuery exact/fuzzy searches (N4), and guarded raw writes (N5).
-Identity GraphQL uses a write-labelled scope for fixed read-only query documents and for `identity graphql`, which sends only a document the parser accepts as exactly one query operation.
+Tenant-side effects are NG-SIEM jobs, guarded RTR execution, bounded MalQuery exact/fuzzy searches (N4), ungated raw writes (N5), and ungated `identity graphql` mutations.
+Identity GraphQL uses a write-labelled scope for fixed read-only query documents and for `identity graphql`, which sends only a document the parser accepts as exactly one query or mutation operation.
 Raw output redacts secret values and keeps every field.
-`identity graphql` is a reviewed query read on that same endpoint.
-It refuses every mutation and subscription.
-A document with more than one operation, or one that does not parse, is not sent.
-Gated raw writes may POST caller-supplied JSON to GraphQL routes with profile `writes.allowWrites` and `raw-write`, preview, `--execute`, exact `--confirm`, and a journal.
+`identity graphql` sends a caller-written query or mutation on that same endpoint.
+A mutation is sent once and never replayed or paged.
+A subscription, a document with more than one operation, or one that does not parse is not sent.
+`raw write` may also POST caller-supplied JSON to GraphQL routes.
 
 ## Orientation
 

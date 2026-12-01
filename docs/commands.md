@@ -58,7 +58,7 @@ Names omit the `falcon-axi` prefix; positional arguments stay inside code spans.
 | `identity show <id>` | one identity's risk, accounts, associations, and open incidents |
 | `identity timeline <id>` | one identity's recent activity |
 | `identity assessment` | security assessment score and risk factors |
-| `identity graphql` | run one read-only Identity Protection GraphQL query |
+| `identity graphql` | run one Identity Protection GraphQL query or mutation |
 | `identity sensor list` | list Identity Protection sensors |
 | `identity sensor aggregate` | aggregate Identity Protection sensors by a field |
 | `identity sensor show <id>` | one Identity Protection sensor's details |
@@ -109,7 +109,7 @@ Names omit the `falcon-axi` prefix; positional arguments stay inside code spans.
 | `rtr audit list` | read audit_sessions |
 | `rtr run` | preview or execute one read-only RTR command on one host |
 | `raw get` | read one Falcon API path with the selected profile |
-| `raw write` | preview or send one guarded Falcon API write |
+| `raw write` | send one Falcon API write with the selected profile |
 | `auth status` | whether a credential resolved, and where to |
 | `profile list` | configured profile names, without reading secrets |
 | `config path` | config and write-journal paths |
@@ -1014,15 +1014,16 @@ falcon-axi identity graphql --query <text|@file> [--variables <json>] [--limit N
 --all        walk pages; page size is independent of --limit
 --max-rows   row budget (default 1000; requires --all)
 
-Sends one read-only query to Identity Protection.
-The document is parsed and refused unless it contains exactly one operation and that operation is a query.
+Sends one query or mutation to Identity Protection.
+The document is parsed and refused unless it contains exactly one operation and that operation is a query or a mutation.
 A document with more than one operation is refused and is not sent.
-A mutation, a subscription, or a document that does not parse is not sent.
+A subscription or a document that does not parse is not sent.
+A mutation changes tenant state: it is sent once, never replayed or paged, and FALCON_AXI_READ_ONLY=1 refuses it.
 Variables are a separate JSON object and are never inserted into the document.
---limit, --cursor, and --all require exactly one top-level connection whose first and after arguments are variables and whose pageInfo selects hasNextPage and endCursor.
+--limit, --cursor, and --all apply only to queries and require exactly one top-level connection whose first and after arguments are variables and whose pageInfo selects hasNextPage and endCursor.
 The page size follows identity list: default 20 and ceiling 200.
 --all follows detection list: each page uses the 200 ceiling or the remaining --max-rows budget, not --limit.
-Requires Identity Protection GraphQL:write, which Falcon labels write even for reads.
+Requires Identity Protection GraphQL:write, which Falcon requires for queries and mutations.
 The selected fields may also need Entities:read, Timeline:read, Assessment:read, or Detections:read.
 Incidents, riskFactors, riskByMembershipSummary, securityAssessmentGoals and securityAssessmentHistory have no fixed command; read them here with a query you write, using --limit, --cursor and --all where the connection is pageable.
 This tool ships no fixed document for them and this repo does not verify their field shapes, so discover fields first with a schema query through this command.
@@ -1030,6 +1031,7 @@ Examples:
   falcon-axi identity graphql --query 'query { securityAssessment { overallScore } }'
   falcon-axi identity graphql --query 'query { __schema { queryType { name fields { name } } } }'
   falcon-axi identity graphql --query @query.graphql --variables '{"domain":"synthetic.example"}'
+  falcon-axi identity graphql --query @mutation.graphql --variables '{"id":"synthetic"}'
 ```
 
 ## identity sensor list
@@ -1155,7 +1157,6 @@ Execution also needs --execute and the exact --confirm value; FALCON_AXI_READ_ON
 Execution reads the list, sends one fixed removeFromTrafficInspectionExclusionList mutation, never replayed, then reads the list again.
 before and after show the requested addresses; PENDING_REMOVE means Falcon has not applied the removal yet.
 A private redacted journal records the intent before sending and the outcome after; it is mandatory.
-identity graphql stays query-only.
 Requires Identity Protection GraphQL:write.
 Examples:
   falcon-axi identity traffic-exclusion remove 192.0.2.10,192.0.2.11 --profile ops
@@ -1809,19 +1810,18 @@ Examples:
 ## raw write
 
 ```text
-falcon-axi raw write --method POST|PUT|PATCH|DELETE --path <api-path> [--query <key=value&...>] [--query-file <file|->] [--body-file <file|->] [--execute --confirm '<confirm>']
+falcon-axi raw write --method POST|PUT|PATCH|DELETE --path <api-path> [--query <key=value&...>] [--query-file <file|->] [--body-file <file|->]
 
-Default: local preview, no network request. The preview prints the exact confirm value.
-Requires a file profile with writes.allowWrites=true and "raw-write" in writes.operations, even to preview.
-Execution also needs --execute and the exact --confirm value; FALCON_AXI_READ_ONLY always forbids execution.
-One request, never replayed. A private redacted journal records the intent before sending and the outcome after; it is mandatory.
+Sends one write to the selected profile's Falcon cloud and prints the status, content type and body as TOON.
+No profile opt-in, preview, confirmation or journal is needed; FALCON_AXI_READ_ONLY=1 refuses the request before it is sent.
+One request, never replayed.
 Use --query-file for secret query values; --query rejects secret-named keys. The file or stdin (-) must contain a JSON object of strings or string arrays.
 The body is one JSON object or array of at most 1 MiB, from a file or stdin (-), without duplicate members at any depth. Query and body cannot both read stdin.
 The same path syntax rules as raw get apply. Falcon authorizes the selected route.
 Raw writes read no target state and detect no no-ops; reconcile an unknown outcome in the Falcon console before retrying.
 Examples:
   falcon-axi raw write --method PATCH --path /example/entities/thing/v1 --body-file body.json --profile ops
-  falcon-axi raw write --method PATCH --path /example/entities/thing/v1 --body-file body.json --profile ops --execute --confirm '<confirm>'
+  falcon-axi raw write --method POST --path /identity-protection/combined/graphql/v1 --body-file mutation.json
 ```
 
 ## auth status

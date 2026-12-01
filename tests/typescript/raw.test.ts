@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test, beforeEach } from "node:test";
 import { readFile, writeFile, mkdtemp } from "node:fs/promises";
+
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { decode } from "@toon-format/toon";
 import {
   directory,
@@ -13,6 +12,7 @@ import {
   recordedResponse,
   dynamicResponse,
 } from "./s01.test.js";
+import { requestRaw } from "../../src/transport/https.js";
 
 let config: string;
 beforeEach(async () => {
@@ -47,14 +47,6 @@ async function state(): Promise<NodeJS.ProcessEnv> {
     XDG_STATE_HOME: path,
     FALCON_AXI_WRITE_LOG: join(path, "writes.log"),
   };
-}
-async function journal(
-  env: NodeJS.ProcessEnv,
-): Promise<Record<string, unknown>[]> {
-  return (await readFile(env.FALCON_AXI_WRITE_LOG!, "utf8"))
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
 }
 const getArgs = (path: string, ...rest: string[]): string[] => [
   "raw",
@@ -94,12 +86,6 @@ async function queryFile(
   await writeFile(file, JSON.stringify(query));
   return file;
 }
-async function confirmValue(profile: string, file: string): Promise<string> {
-  const preview = await run(writeArgs(profile, "--body-file", file));
-  assert.equal(preview.code, 0, preview.stdout);
-  return (value(preview.stdout).preview as Record<string, string>).confirm!;
-}
-
 test("raw get sends one bearer GET and redacts secret values while keeping every field", async () => {
   recordedResponse("GET /example/entities/things/v1", 200, {
     resources: [
@@ -197,13 +183,12 @@ test("raw get refuses a binary error body", async () => {
 for (const status of [200, 403])
   test(`raw write reports a sent request with a binary ${status} response`, async () => {
     const file = await body();
-    const confirm = await confirmValue("ops", file);
     dynamicResponse("PATCH /example/entities/things/v1", () => ({
       status,
       body: Buffer.from([0x61, 0]),
     }));
     const result = await run(
-      writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
+      writeArgs("ops", "--body-file", file),
       await state(),
     );
     assert.equal(result.code, 1, result.stdout);
@@ -212,6 +197,7 @@ for (const status of [200, 403])
     assert.match(result.stdout, /Reconcile the target before retrying/);
     assert.equal(value(result.stdout).status, status);
     assert.equal(value(result.stdout).upstream_body, undefined);
+    assert.equal(requests().length, 1);
   });
 
 for (const method of ["GET", "PATCH"])
@@ -221,19 +207,12 @@ for (const method of ["GET", "PATCH"])
         method === "GET"
           ? getArgs("/example/entities/things/v1")
           : writeArgs("ops");
-      const preview = method === "PATCH" ? await run(args) : undefined;
-      const confirm =
-        preview &&
-        (value(preview.stdout).preview as Record<string, string>).confirm;
       dynamicResponse(`${method} /example/entities/things/v1`, () => ({
         status,
         headers: { "content-type": "application/pdf" },
         body: Buffer.from("%PDF-1.4\nsynthetic-document\n%%EOF"),
       }));
-      const result = await run(
-        confirm ? [...args, "--execute", "--confirm", confirm] : args,
-        await state(),
-      );
+      const result = await run(args, await state());
       assert.equal(result.code, 1, result.stdout);
       assert.match(result.stdout, /binary/);
       assert.doesNotMatch(result.stdout, /synthetic-document/);
@@ -246,19 +225,12 @@ for (const method of ["GET", "PATCH"])
         method === "GET"
           ? getArgs("/example/entities/things/v1")
           : writeArgs("ops");
-      const preview = method === "PATCH" ? await run(args) : undefined;
-      const confirm =
-        preview &&
-        (value(preview.stdout).preview as Record<string, string>).confirm;
       dynamicResponse(`${method} /example/entities/things/v1`, () => ({
         status,
         headers: { "content-type": "application/x-ndjson; charset=utf-8" },
         body: Buffer.from('{"item":1}\n{"item":2}\n'),
       }));
-      const result = await run(
-        confirm ? [...args, "--execute", "--confirm", confirm] : args,
-        await state(),
-      );
+      const result = await run(args, await state());
       assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
       assert.doesNotMatch(result.stdout, /binary/);
       const output = value(result.stdout);
@@ -275,19 +247,12 @@ for (const method of ["GET", "PATCH"])
         method === "GET"
           ? getArgs("/example/entities/things/v1")
           : writeArgs("ops");
-      const preview = method === "PATCH" ? await run(args) : undefined;
-      const confirm =
-        preview &&
-        (value(preview.stdout).preview as Record<string, string>).confirm;
       dynamicResponse(`${method} /example/entities/things/v1`, () => ({
         status,
         headers: { "content-type": "application/x-ndjson" },
         body: Buffer.from('{"key":"api_key","value":"hidden"}\n{"item":2}\n'),
       }));
-      const result = await run(
-        confirm ? [...args, "--execute", "--confirm", confirm] : args,
-        await state(),
-      );
+      const result = await run(args, await state());
       assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
       const output = value(result.stdout);
       assert.equal(
@@ -303,10 +268,6 @@ for (const method of ["GET", "PATCH"])
         method === "GET"
           ? getArgs("/example/entities/things/v1")
           : writeArgs("ops");
-      const preview = method === "PATCH" ? await run(args) : undefined;
-      const confirm =
-        preview &&
-        (value(preview.stdout).preview as Record<string, string>).confirm;
       dynamicResponse(`${method} /example/entities/things/v1`, () => ({
         status,
         headers: { "content-type": "application/x-ndjson" },
@@ -314,10 +275,7 @@ for (const method of ["GET", "PATCH"])
           '{"message":"Authorization: Bearer hidden"}\n {"item":2}\n',
         ),
       }));
-      const result = await run(
-        confirm ? [...args, "--execute", "--confirm", confirm] : args,
-        await state(),
-      );
+      const result = await run(args, await state());
       assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
       const output = value(result.stdout);
       assert.equal(
@@ -337,7 +295,6 @@ test("raw get preserves a valid UTF-8 replacement character", async () => {
 
 test("raw write preserves a valid UTF-8 replacement character", async () => {
   const file = await body();
-  const confirm = await confirmValue("ops", file);
   recordedResponse(
     "PATCH /example/entities/things/v1",
     200,
@@ -345,7 +302,7 @@ test("raw write preserves a valid UTF-8 replacement character", async () => {
     true,
   );
   const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
+    writeArgs("ops", "--body-file", file),
     await state(),
   );
   assert.equal(result.code, 0, result.stdout);
@@ -357,40 +314,98 @@ for (const [profile, why] of [
   ["off", "allowWrites false"],
   ["other", "raw-write not listed"],
 ] as const)
-  test(`raw write refuses a profile with ${why}, even to preview`, async () => {
+  test(`raw write sends for a profile with ${why}`, async () => {
+    recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
     const result = await run(writeArgs(profile));
-    assert.equal(result.code, 1, result.stdout);
-    assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
-    assert.equal(wire.length, 0);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(value(result.stdout).status, 200);
+    assert.equal(requests().length, 1);
+    assert.equal(requests()[0]!.method, "PATCH");
   });
 
-test("raw write previews with an exact confirm value and sends nothing", async () => {
+test("raw write sends with an environment profile", async () => {
+  recordedResponse("POST /example/entities/things/v1", 200, {}, true);
+  const result = await run([
+    "raw",
+    "write",
+    "--method",
+    "POST",
+    "--path",
+    "/example/entities/things/v1",
+  ]);
+  assert.equal(result.code, 0, result.stdout);
+  assert.equal(requests().length, 1);
+  assert.equal(requests()[0]!.method, "POST");
+  assert.equal(requests()[0]!.url, "/example/entities/things/v1");
+});
+
+test("raw write sends the method, path, query and body once without a preview or journal", async () => {
   const file = await body();
   const env = await state();
+  recordedResponse(
+    "PATCH /example/entities/things/v1",
+    200,
+    { resources: [{ id: "one" }] },
+    true,
+  );
   const result = await run(writeArgs("ops", "--body-file", file), env);
   assert.equal(result.code, 0, result.stdout);
   const output = value(result.stdout);
-  const preview = output.preview as Record<string, unknown>;
-  assert.equal(preview.method, "PATCH");
-  assert.equal(preview.path, "/example/entities/things/v1?ids=one&ids=two");
-  assert.deepEqual(preview.body, { name: "synthetic", enabled: true });
-  assert.match(String(preview.confirm), /^ops:PATCH sha256:/);
-  assert.equal(wire.length, 0);
+  assert.equal(output.preview, undefined);
+  assert.equal(output.status, 200);
+  assert.deepEqual(output.body, { resources: [{ id: "one" }] });
+  assert.equal(requests().length, 1);
+  assert.equal(requests()[0]!.method, "PATCH");
+  assert.equal(
+    requests()[0]!.url,
+    "/example/entities/things/v1?ids=one&ids=two",
+  );
+  assert.deepEqual(JSON.parse(requests()[0]!.body), {
+    name: "synthetic",
+    enabled: true,
+  });
   await assert.rejects(readFile(env.FALCON_AXI_WRITE_LOG!));
 });
+
+for (const method of ["POST", "PUT", "DELETE"])
+  test(`raw write sends ${method} without a body`, async () => {
+    recordedResponse(`${method} /example/entities/things/v1`, 200, {}, true);
+    const result = await run([
+      "raw",
+      "write",
+      "--method",
+      method.toLowerCase(),
+      "--path",
+      "/example/entities/things/v1",
+      "--config",
+      config,
+      "--profile",
+      "reader",
+    ]);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(requests().length, 1);
+    assert.equal(requests()[0]!.method, method);
+    assert.equal(requests()[0]!.body, "");
+  });
+
+for (const flags of [["--execute"], ["--confirm", "yes"]])
+  test(`raw write refuses the removed ${flags[0]} flag before any request`, async () => {
+    const result = await run(writeArgs("ops", ...flags));
+    assert.equal(result.code, 2, result.stdout);
+    assert.match(result.stdout, /unknown flag/);
+    assert.equal(wire.length, 0);
+  });
 
 for (const text of [
   '{"role":"admin","role":"viewer"}',
   '{"nested":[{"role":"admin","role":"viewer"}]}',
 ])
-  test("raw write rejects duplicate JSON members before preview", async () => {
+  test("raw write rejects duplicate JSON members before any request", async () => {
     const file = join(directory, "duplicate-body.json");
     await writeFile(file, text);
-    const args = writeArgs("ops", "--body-file", file);
-    const preview = await run(args);
-    assert.equal(preview.code, 2, preview.stdout);
-    assert.equal(value(preview.stdout).code, "VALIDATION_ERROR");
-    assert.equal(value(preview.stdout).preview, undefined);
+    const result = await run(writeArgs("ops", "--body-file", file));
+    assert.equal(result.code, 2, result.stdout);
+    assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
     assert.equal(wire.length, 0);
   });
 
@@ -438,29 +453,13 @@ test("raw output preserves bulk duplicate members while redacting secrets", asyn
   assert.equal(value(result.stdout).body, expected);
 });
 
-test("raw write refuses a wrong confirm value before any request", async () => {
-  const file = await body();
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", "yes"),
-  );
-  assert.equal(result.code, 2, result.stdout);
-  assert.match(result.stdout, /--confirm must match/);
-  assert.equal(wire.length, 0);
-});
-
-test("raw write refuses --confirm without --execute", async () => {
-  const result = await run(writeArgs("ops", "--confirm", "yes"));
-  assert.equal(result.code, 2, result.stdout);
-  assert.equal(wire.length, 0);
-});
-
 for (const path of [
   "/mssp/entities/cid-groups/v1",
   "/real-time-response/entities/admin-command/v1",
   "/user-management/entities/users/v1",
-  "/oauth2/token",
 ])
-  test(`raw write previews ${path}`, async () => {
+  test(`raw write sends ${path}`, async () => {
+    recordedResponse(`POST ${path}`, 200, {}, true);
     const result = await run([
       "raw",
       "write",
@@ -474,50 +473,9 @@ for (const path of [
       "ops",
     ]);
     assert.equal(result.code, 0, result.stdout);
-    assert.equal(wire.length, 0);
+    assert.equal(requests().length, 1);
+    assert.equal(requests()[0]!.url, path);
   });
-
-test("raw write sends the confirmed request once and journals intent before outcome", async () => {
-  const file = await body();
-  const env = await state();
-  const confirm = await confirmValue("ops", file);
-  recordedResponse(
-    "PATCH /example/entities/things/v1",
-    200,
-    { resources: [{ id: "one" }] },
-    true,
-  );
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-    env,
-  );
-  assert.equal(result.code, 0, result.stdout);
-  assert.deepEqual(
-    (value(result.stdout).preview as Record<string, unknown>).body,
-    { name: "synthetic", enabled: true },
-  );
-  assert.deepEqual(value(result.stdout).body, { resources: [{ id: "one" }] });
-  assert.equal(requests().length, 1);
-  assert.equal(requests()[0]!.method, "PATCH");
-  assert.equal(
-    requests()[0]!.url,
-    "/example/entities/things/v1?ids=one&ids=two",
-  );
-  assert.deepEqual(JSON.parse(requests()[0]!.body), {
-    name: "synthetic",
-    enabled: true,
-  });
-  const records = await journal(env);
-  assert.deepEqual(
-    records.map(({ phase, outcome }) => [phase, outcome]),
-    [
-      ["intent", "not_sent"],
-      ["outcome", "responded"],
-    ],
-  );
-  assert.equal(records[1]!.status, 200);
-  assert.ok(!JSON.stringify(records).includes("synthetic"));
-});
 
 const identityGraphqlPath = "/identity-protection/combined/graphql/v1";
 const identityMutation = {
@@ -546,54 +504,16 @@ async function identityMutationFile(): Promise<string> {
   return file;
 }
 
-test("raw write previews a caller-written identity GraphQL mutation and sends nothing", async () => {
-  const env = await state();
-  const result = await run(
-    identityWriteArgs(await identityMutationFile()),
-    env,
-  );
-  assert.equal(result.code, 0, result.stdout);
-  const preview = value(result.stdout).preview as Record<string, unknown>;
-  assert.equal(preview.method, "POST");
-  assert.equal(preview.path, identityGraphqlPath);
-  assert.deepEqual(preview.body, identityMutation);
-  assert.match(String(preview.confirm), /^ops:POST sha256:/);
-  assert.equal(wire.length, 0);
-  await assert.rejects(readFile(env.FALCON_AXI_WRITE_LOG!));
-});
-
-for (const [description, args] of [
-  ["missing", []],
-  ["incorrect", ["--confirm", "yes"]],
-] as const) {
-  test(`raw write refuses an identity GraphQL mutation with ${description} confirmation`, async () => {
-    const env = await state();
-    const result = await run(
-      identityWriteArgs(await identityMutationFile(), "--execute", ...args),
-      env,
-    );
-    assert.equal(result.code, 2, result.stdout);
-    assert.equal(wire.length, 0);
-  });
-}
-
-test("raw write sends a confirmed caller-written identity GraphQL mutation unchanged and journals it", async () => {
+test("raw write sends a caller-written identity GraphQL mutation unchanged without a journal", async () => {
   const file = await identityMutationFile();
   const env = await state();
-  const preview = await run(identityWriteArgs(file), env);
-  assert.equal(preview.code, 0, preview.stdout);
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
   recordedResponse(
     `POST ${identityGraphqlPath}`,
     200,
     { data: { syntheticNoop: true } },
     true,
   );
-  const result = await run(
-    identityWriteArgs(file, "--execute", "--confirm", confirm),
-    env,
-  );
+  const result = await run(identityWriteArgs(file), env);
   assert.equal(result.code, 0, result.stdout);
   assert.deepEqual(value(result.stdout).body, {
     data: { syntheticNoop: true },
@@ -602,34 +522,7 @@ test("raw write sends a confirmed caller-written identity GraphQL mutation uncha
   assert.equal(requests()[0]!.method, "POST");
   assert.equal(requests()[0]!.url, identityGraphqlPath);
   assert.deepEqual(JSON.parse(requests()[0]!.body), identityMutation);
-  const records = await journal(env);
-  assert.deepEqual(
-    records.map(({ phase, outcome }) => [phase, outcome]),
-    [
-      ["intent", "not_sent"],
-      ["outcome", "responded"],
-    ],
-  );
-  assert.equal(records[1]!.status, 200);
-});
-
-test("raw write accepts the redacted confirmation shown in its preview", async () => {
-  const document = JSON.parse(await readFile(config, "utf8")) as {
-    profiles: { ops: { clientId: string } };
-  };
-  document.profiles.ops.clientId = "ops";
-  await writeFile(config, JSON.stringify(document));
-  const file = await body();
-  const confirm = await confirmValue("ops", file);
-  assert.match(confirm, /^\[redacted\]:PATCH sha256:/);
-  assert.doesNotMatch(confirm, /ops/);
-  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-    await state(),
-  );
-  assert.equal(result.code, 0, result.stdout);
-  assert.equal(requests().length, 1);
+  await assert.rejects(readFile(env.FALCON_AXI_WRITE_LOG!));
 });
 
 for (const status of [200, 403])
@@ -644,19 +537,6 @@ for (const status of [200, 403])
       file,
       JSON.stringify({ confirm: "hidden", label: "visible" }),
     );
-    const preview = await run(writeArgs("ops", "--body-file", file));
-    assert.equal(preview.code, 0, preview.stdout);
-    const details = value(preview.stdout).preview as {
-      confirm: string;
-      body: unknown;
-      body_sha256: string;
-    };
-    assert.match(details.confirm, /^ops:PATCH sha256:/);
-    assert.match(details.body_sha256, /^[a-f0-9]{64}$/);
-    assert.deepEqual(details.body, {
-      "[redacted-key-1]": "[redacted]",
-      label: "visible",
-    });
     recordedResponse(
       "PATCH /example/entities/things/v1",
       status,
@@ -664,14 +544,7 @@ for (const status of [200, 403])
       true,
     );
     const result = await run(
-      writeArgs(
-        "ops",
-        "--body-file",
-        file,
-        "--execute",
-        "--confirm",
-        details.confirm,
-      ),
+      writeArgs("ops", "--body-file", file),
       await state(),
     );
     assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
@@ -679,6 +552,10 @@ for (const status of [200, 403])
     assert.equal(output[status === 200 ? "status" : "upstream_status"], status);
     assert.deepEqual(output[status === 200 ? "body" : "upstream_body"], {
       "[redacted-key-1]": "[redacted]",
+      label: "visible",
+    });
+    assert.deepEqual(JSON.parse(requests()[0]!.body), {
+      confirm: "hidden",
       label: "visible",
     });
   });
@@ -694,181 +571,38 @@ for (const method of ["GET", "PATCH"])
       method === "GET"
         ? getArgs("/example/entities/things/v1")
         : writeArgs("ops");
-    const preview = method === "PATCH" ? await run(args) : undefined;
-    const confirm =
-      preview &&
-      (value(preview.stdout).preview as Record<string, string>).confirm;
     dynamicResponse(`${method} /example/entities/things/v1`, () => ({
       status: 200,
       headers: { "content-type": "application/json" },
       body: Buffer.from("{}"),
     }));
-    const result = await run(
-      confirm ? [...args, "--execute", "--confirm", confirm] : args,
-      await state(),
-    );
+    const result = await run(args, await state());
     assert.equal(result.code, 0, result.stdout);
     assert.equal(value(result.stdout).content_type, "application/[redacted]");
   });
 
-for (const clientId of ["phase", "run", "path", "status", "outcome", "PATCH"])
-  test(`raw write preserves journal fields when client ID is ${clientId}`, async () => {
+for (const clientId of ["status", "content_type", "body", "PATCH"])
+  test(`raw write preserves output fields when client ID is ${clientId}`, async () => {
     const document = JSON.parse(await readFile(config, "utf8")) as {
       profiles: { ops: { clientId: string } };
     };
     document.profiles.ops.clientId = clientId;
     await writeFile(config, JSON.stringify(document));
-    const file = await queryFile({ password: "hidden", note: "PATCH" });
-    const args = writeArgs("ops", "--query-file", file);
-    const preview = await run(args);
-    assert.equal(
-      (value(preview.stdout).preview as Record<string, unknown>).method,
-      "PATCH",
-    );
-    const confirm = (value(preview.stdout).preview as Record<string, string>)
-      .confirm!;
-    const env = await state();
-    const status = clientId === "status" ? 503 : 200;
     recordedResponse(
       "PATCH /example/entities/things/v1",
-      status,
+      200,
       { note: "PATCH" },
       true,
     );
-    const result = await run([...args, "--execute", "--confirm", confirm], env);
-    assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
-    const records = await journal(env);
-    assert.deepEqual(
-      records.map(({ phase, outcome }) => [phase, outcome]),
-      [
-        ["intent", "not_sent"],
-        ["outcome", "responded"],
-      ],
-    );
-    assert.equal(records[1]!.status, status);
-    assert.equal(records[0]!.run, records[1]!.run);
-    assert.equal(records[0]!.method, "PATCH");
-    assert.doesNotMatch(JSON.stringify(records), /hidden/);
-    if (clientId === "PATCH") {
-      assert.equal(
-        (value(result.stdout).body as Record<string, unknown>).note,
-        "[redacted]",
-      );
-      assert.match(records[0]!.path as string, /note=%5Bredacted%5D/i);
-    }
+    const result = await run(writeArgs("ops"), await state());
+    assert.equal(result.code, 0, result.stdout);
+    const output = value(result.stdout);
+    assert.equal(output.status, 200);
+    assert.ok(Object.hasOwn(output, "content_type"));
+    assert.ok(Object.hasOwn(output, "body"));
+    if (clientId === "PATCH")
+      assert.equal((output.body as Record<string, unknown>).note, "[redacted]");
   });
-
-test("raw write rejects a changed redacted body", async () => {
-  const file = join(directory, "secret-body.json");
-  await writeFile(file, '{"password":"first"}');
-  const confirm = await confirmValue("ops", file);
-  await writeFile(file, '{"password":"second"}');
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-  );
-  assert.equal(result.code, 2, result.stdout);
-  assert.equal(requests().length, 0);
-  assert.doesNotMatch(result.stdout, /first|second/);
-});
-
-test("raw write binds the exact redacted query", async () => {
-  const file = await queryFile({ password: "first" });
-  const args = writeArgs("ops", "--query", "safe=1", "--query-file", file);
-  const preview = await run(args);
-  assert.equal(preview.code, 0, preview.stdout);
-  const output = value(preview.stdout).preview as Record<string, string>;
-  assert.equal(
-    output.query_sha256,
-    createHash("sha256").update("safe=1&password=first").digest("hex"),
-  );
-  assert.doesNotMatch(preview.stdout, /first/);
-  await writeFile(file, JSON.stringify({ password: "second" }));
-  const result = await run([
-    ...args,
-    "--execute",
-    "--confirm",
-    output.confirm!,
-  ]);
-  assert.equal(result.code, 2, result.stdout);
-  assert.equal(requests().length, 0);
-  assert.doesNotMatch(result.stdout, /first|second/);
-});
-
-test("raw write rejects confirmation after the API client changes", async () => {
-  const file = await body();
-  const confirm = await confirmValue("ops", file);
-  const document = JSON.parse(await readFile(config, "utf8")) as {
-    profiles: { ops: { clientId: string } };
-  };
-  document.profiles.ops.clientId = "synthetic-different-client";
-  await writeFile(config, JSON.stringify(document));
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-  );
-  assert.equal(result.code, 2, result.stdout);
-  assert.match(result.stdout, /--confirm must match/);
-  assert.doesNotMatch(result.stdout, /synthetic-different-client/);
-  assert.equal(wire.length, 0);
-});
-
-const bindingA = { FALCON_AXI_CREDENTIAL_REVISION: "credential-a:1" };
-const bindingB = { FALCON_AXI_CREDENTIAL_REVISION: "credential-a:2" };
-
-test("raw write rejects a confirmation previewed under a different credential binding before any request", async () => {
-  const file = await body();
-  const preview = await run(writeArgs("ops", "--body-file", file), bindingA);
-  assert.equal(preview.code, 0, preview.stdout);
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-    { ...(await state()), ...bindingB },
-  );
-  assert.equal(result.code, 1, result.stdout);
-  assert.match(result.stdout, /CREDENTIAL_CHANGED/);
-  assert.equal(wire.length, 0);
-});
-
-test("raw write executes once under the credential binding it was previewed with", async () => {
-  const file = await body();
-  const env = { ...(await state()), ...bindingA };
-  const preview = await run(writeArgs("ops", "--body-file", file), env);
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-    env,
-  );
-  assert.equal(result.code, 0, result.stdout);
-  assert.equal(requests().length, 1);
-});
-
-test("raw write confirmation is unchanged when no credential binding is set", async () => {
-  const file = await body();
-  const confirm = await confirmValue("ops", file);
-  assert.equal(
-    confirm,
-    "ops:PATCH sha256:9c143ee58c372077e5dadb599ba749d2567d0b575b5d85b05fb1d6bcaa445222",
-  );
-});
-
-test("raw write rejects a tampered confirmation under a credential binding", async () => {
-  const file = await body();
-  const preview = await run(writeArgs("ops", "--body-file", file), bindingA);
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  const tampered = confirm.replace(/sha256:./, (match) =>
-    match.endsWith("0") ? "sha256:1" : "sha256:0",
-  );
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", tampered),
-    { ...(await state()), ...bindingA },
-  );
-  assert.equal(result.code, 2, result.stdout);
-  assert.match(result.stdout, /VALIDATION_ERROR/);
-  assert.equal(wire.length, 0);
-});
 
 for (const method of ["GET", "PATCH"])
   test(`raw ${method} preserves a complete duplicate-member error`, async () => {
@@ -882,18 +616,7 @@ for (const method of ["GET", "PATCH"])
       result = await run(getArgs("/example/entities/things/v1"));
     else {
       const file = await body();
-      const confirm = await confirmValue("ops", file);
-      result = await run(
-        writeArgs(
-          "ops",
-          "--body-file",
-          file,
-          "--execute",
-          "--confirm",
-          confirm,
-        ),
-        await state(),
-      );
+      result = await run(writeArgs("ops", "--body-file", file), await state());
     }
     assert.equal(result.code, 1, result.stdout);
     assert.equal(
@@ -902,43 +625,11 @@ for (const method of ["GET", "PATCH"])
     );
   });
 
-test("raw write preserves stdin body numbers and confirms the destination", async () => {
+test("raw write sends stdin body numbers unchanged", async () => {
   const text = '{"number":9007199254740993}';
-  const file = join(directory, "large-number.json");
-  await writeFile(file, text);
-  const preview = await run(writeArgs("ops", "--body-file", file));
-  assert.match(preview.stdout, /9007199254740993/);
-  assert.doesNotMatch(preview.stdout, /9007199254740992/);
-  const confirm = await confirmValue("ops", file);
-  const differentRegion = await run(
-    writeArgs(
-      "ops",
-      "--body-file",
-      file,
-      "--region",
-      "eu-1",
-      "--execute",
-      "--confirm",
-      confirm,
-    ),
-  );
-  assert.equal(differentRegion.code, 2, differentRegion.stdout);
-  const differentTenant = await run(
-    writeArgs(
-      "ops",
-      "--body-file",
-      file,
-      "--member-cid",
-      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "--execute",
-      "--confirm",
-      confirm,
-    ),
-  );
-  assert.equal(differentTenant.code, 2, differentTenant.stdout);
   recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
   const result = await run(
-    writeArgs("ops", "--body-file", "-", "--execute", "--confirm", confirm),
+    writeArgs("ops", "--body-file", "-"),
     await state(),
     false,
     false,
@@ -950,33 +641,23 @@ test("raw write preserves stdin body numbers and confirms the destination", asyn
   assert.equal(requests()[0]!.body, text);
 });
 
-test("raw write redacts secret query values in preview and journal", async () => {
+test("raw write sends secret query values from a file without printing them", async () => {
   const file = await queryFile({
     password: ["hidden", "other"],
     filter: "note: password:'nestedsecret'",
-    url: "https://example.invalid/?sig=sasvalue",
-    token_count: "5",
   });
-  const args = writeArgs("ops", "--query", "ordinary=1", "--query-file", file);
-  const preview = await run(args);
-  assert.equal(preview.code, 0, preview.stdout);
-  assert.doesNotMatch(preview.stdout, /hidden|other|nestedsecret|sasvalue/);
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  const env = await state();
   recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run([...args, "--execute", "--confirm", confirm], env);
+  const result = await run(
+    writeArgs("ops", "--query", "ordinary=1", "--query-file", file),
+    await state(),
+  );
   assert.equal(result.code, 0, result.stdout);
-  assert.doesNotMatch(
-    JSON.stringify(await journal(env)),
-    /hidden|other|nestedsecret|sasvalue/,
-  );
-  assert.match(
-    decodeURIComponent(JSON.stringify(await journal(env))),
-    /sig=\[redacted\]/,
-  );
-  assert.match(decodeURIComponent(requests()[0]!.url), /nestedsecret/);
-  assert.match(result.stdout, /token_count=5/);
+  const sent = new URL(requests()[0]!.url, "https://example.invalid")
+    .searchParams;
+  assert.deepEqual(sent.getAll("password"), ["hidden", "other"]);
+  assert.match(sent.get("filter")!, /nestedsecret/);
+  assert.equal(sent.get("ordinary"), "1");
+  assert.doesNotMatch(result.stdout, /hidden|other|nestedsecret/);
 });
 
 for (const method of ["GET", "PATCH"])
@@ -1063,8 +744,7 @@ for (const method of ["GET", "PATCH"])
       method === "GET"
         ? getArgs("/example/entities/things/v1", "--query-file", "-")
         : writeArgs("ops", "--query-file", "-");
-    if (method === "GET")
-      recordedResponse("GET /example/entities/things/v1", 200, {});
+    recordedResponse(`${method} /example/entities/things/v1`, 200, {}, true);
     const result = await run(
       args,
       {},
@@ -1076,7 +756,7 @@ for (const method of ["GET", "PATCH"])
     );
     assert.equal(result.code, 0, result.stdout);
     assert.doesNotMatch(result.stdout, /hidden/);
-    if (method === "GET") assert.match(requests()[0]!.url, /password=hidden/);
+    assert.match(requests()[0]!.url, /password=hidden/);
   });
 
 test("raw get sends secret query values from a file", async () => {
@@ -1158,96 +838,16 @@ for (const method of ["GET", "PATCH"])
     assert.equal(requests().length, 0);
   });
 
-for (const name of ["key", "name", "field", "property", "attribute"])
-  test(`raw write redacts query value when ${name} names a secret`, async () => {
-    const query = new URLSearchParams([
-      [name.toUpperCase(), "API_KEY"],
-      ["field", "display"],
-      ["value", "secret-value"],
-      ["note", "visible"],
-    ]);
-    const file = await queryFile(Object.fromEntries(query));
-    const args = writeArgs("ops", "--query-file", file);
-    const preview = await run(args);
-    assert.equal(preview.code, 0, preview.stdout);
-    assert.doesNotMatch(preview.stdout, /secret-value/);
-    assert.match(preview.stdout, /field=display/);
-    const confirm = (value(preview.stdout).preview as Record<string, string>)
-      .confirm!;
-    const env = await state();
-    recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-    const result = await run([...args, "--execute", "--confirm", confirm], env);
-    assert.equal(result.code, 0, result.stdout);
-    assert.doesNotMatch(JSON.stringify(await journal(env)), /secret-value/);
-    assert.match(decodeURIComponent(requests()[0]!.url), /secret-value/);
-    assert.match(result.stdout, /note=visible/);
-  });
-
-test("raw write preserves non-secret query pairs", async () => {
+test("raw write sends non-secret query pairs", async () => {
+  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
   const result = await run(
     writeArgs("ops", "--query", "key=token_count&value=5"),
   );
   assert.equal(result.code, 0, result.stdout);
-  assert.match(result.stdout, /key=token_count&value=5/);
+  assert.match(requests()[0]!.url, /key=token_count&value=5/);
 });
 
-test("raw write associates query pairs by position", async () => {
-  const file = await queryFile({
-    key: "api_key",
-    note: "visible",
-    value: "hidden",
-    KEY: "retention_days",
-    VALUE: "30",
-    Key: "api_key",
-    kEy: "retention_days",
-    Value: "40",
-  });
-  const args = writeArgs("ops", "--query-file", file);
-  const preview = await run(args);
-  assert.equal(preview.code, 0, preview.stdout);
-  assert.doesNotMatch(preview.stdout, /hidden/);
-  assert.match(preview.stdout, /VALUE=30/);
-  assert.doesNotMatch(preview.stdout, /Value=40/);
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  const env = await state();
-  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run([...args, "--execute", "--confirm", confirm], env);
-  assert.equal(result.code, 0, result.stdout);
-  const records = JSON.stringify(await journal(env));
-  assert.doesNotMatch(records, /hidden/);
-  assert.match(records, /VALUE=30/);
-  assert.doesNotMatch(records, /Value=40/);
-});
-
-test("raw write retains secret key association across name aliases", async () => {
-  const file = await queryFile({
-    name: "api_key",
-    field: "label",
-    key: "display",
-    value: "hidden",
-    KEY: "retention_days",
-    VALUE: "30",
-  });
-  const args = writeArgs("ops", "--query-file", file);
-  const preview = await run(args);
-  assert.equal(preview.code, 0, preview.stdout);
-  assert.doesNotMatch(preview.stdout, /hidden/);
-  assert.match(preview.stdout, /field=label&key=display/);
-  assert.match(preview.stdout, /VALUE=30/);
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  const env = await state();
-  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run([...args, "--execute", "--confirm", confirm], env);
-  assert.equal(result.code, 0, result.stdout);
-  const records = JSON.stringify(await journal(env));
-  assert.doesNotMatch(records, /hidden/);
-  assert.match(records, /field=label&key=display/);
-  assert.match(records, /VALUE=30/);
-});
-
-test("raw pair ordering preserves metadata and redacts paired values", async () => {
+test("raw get pair ordering preserves metadata and redacts paired values", async () => {
   const cases = [
     [
       { key: "api_key", value: "hidden" },
@@ -1301,55 +901,78 @@ test("raw pair ordering preserves metadata and redacts paired values", async () 
   const expected = cases.map(([, output]) => output);
   assert.deepEqual(body.pairs, expected);
   assert.deepEqual(JSON.parse(body.serialized), expected);
-  for (const [input, output] of cases) {
-    const file = await queryFile(input);
-    const preview = await run(writeArgs("ops", "--query-file", file));
-    assert.equal(preview.code, 0, preview.stdout);
-    const path = (value(preview.stdout).preview as { path: string }).path;
-    const params = new URLSearchParams(path.split("?")[1]);
-    params.delete("ids");
-    assert.deepEqual(Object.fromEntries(params), output);
-  }
 });
 
-test("raw write never executes under FALCON_AXI_READ_ONLY but still previews", async () => {
-  const file = await body();
-  const confirm = await confirmValue("ops", file);
-  const env = await state();
-  const refused = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-    { ...env, FALCON_AXI_READ_ONLY: "1" },
-  );
-  assert.equal(refused.code, 1, refused.stdout);
-  assert.equal(value(refused.stdout).code, "READ_ONLY_VIOLATION");
-  const preview = await run(writeArgs("ops", "--body-file", file), {
-    ...env,
+for (const setting of ["1", "true", "TRUE"])
+  test(`raw write sends nothing when FALCON_AXI_READ_ONLY is ${setting}`, async () => {
+    const file = await body();
+    const result = await run(writeArgs("ops", "--body-file", file), {
+      ...(await state()),
+      FALCON_AXI_READ_ONLY: setting,
+    });
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+    assert.match(result.stdout, /FALCON_AXI_READ_ONLY forbids raw writes/);
+    assert.equal(wire.length, 0);
+  });
+
+for (const setting of ["0", "false"])
+  test(`raw write sends when FALCON_AXI_READ_ONLY is ${setting}`, async () => {
+    const file = await body();
+    recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
+    const result = await run(writeArgs("ops", "--body-file", file), {
+      ...(await state()),
+      FALCON_AXI_READ_ONLY: setting,
+    });
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(requests().length, 1);
+  });
+
+test("raw get still sends when FALCON_AXI_READ_ONLY is set", async () => {
+  recordedResponse("GET /example/entities/things/v1", 200, {});
+  const result = await run(getArgs("/example/entities/things/v1"), {
     FALCON_AXI_READ_ONLY: "1",
   });
-  assert.equal(preview.code, 0, preview.stdout);
+  assert.equal(result.code, 0, result.stdout);
+  assert.equal(requests().length, 1);
+});
+
+test("the transport sink refuses a raw write when FALCON_AXI_READ_ONLY is set", async () => {
+  const previous = process.env.FALCON_AXI_READ_ONLY;
+  process.env.FALCON_AXI_READ_ONLY = "1";
+  try {
+    await assert.rejects(
+      requestRaw(
+        "PATCH",
+        "/example/entities/things/v1",
+        "",
+        "{}",
+        "https://api.crowdstrike.com",
+        "synthetic",
+        false,
+        new AbortController().signal,
+      ),
+      { code: "READ_ONLY_VIOLATION" },
+    );
+  } finally {
+    if (previous === undefined) delete process.env.FALCON_AXI_READ_ONLY;
+    else process.env.FALCON_AXI_READ_ONLY = previous;
+  }
   assert.equal(wire.length, 0);
 });
 
-test("raw write records an upstream failure in the journal and reports it", async () => {
+test("raw write reports an upstream failure once with reconcile help", async () => {
   const file = await body();
-  const env = await state();
-  const confirm = await confirmValue("ops", file);
   recordedResponse("PATCH /example/entities/things/v1", 503, {}, true);
   const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-    env,
+    writeArgs("ops", "--body-file", file),
+    await state(),
   );
   assert.equal(result.code, 1, result.stdout);
   assert.equal(value(result.stdout).code, "UPSTREAM_UNAVAILABLE");
   assert.match(result.stdout, /Reconcile the target before retrying/);
   assert.doesNotMatch(result.stdout, /Retry shortly/);
-  assert.deepEqual(
-    (value(result.stdout).preview as Record<string, unknown>).body,
-    { name: "synthetic", enabled: true },
-  );
   assert.equal(requests().length, 1);
-  const records = await journal(env);
-  assert.equal(records.at(-1)!.status, 503);
 });
 
 for (const status of [200, 403])
@@ -1416,22 +1039,6 @@ for (const status of [200, 403])
       assert.doesNotMatch(result.stdout, hidden);
       assert.match(result.stdout, shown);
     });
-
-for (const { scheme, input, hidden } of authorizationCases)
-  test(`raw write redacts ${scheme} authorization in preview and journal`, async () => {
-    const file = await queryFile({ note: input });
-    const args = writeArgs("ops", "--query-file", file);
-    const preview = await run(args);
-    assert.equal(preview.code, 0, preview.stdout);
-    assert.doesNotMatch(preview.stdout, hidden);
-    const confirm = (value(preview.stdout).preview as Record<string, string>)
-      .confirm!;
-    const env = await state();
-    recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-    const result = await run([...args, "--execute", "--confirm", confirm], env);
-    assert.equal(result.code, 0, result.stdout);
-    assert.doesNotMatch(JSON.stringify(await journal(env)), hidden);
-  });
 
 test("raw output redacts nested secrets and preserves metadata", async () => {
   recordedResponse("GET /example/entities/things/v1", 200, {
@@ -1532,28 +1139,6 @@ for (const status of [200, 403])
     assert.doesNotMatch(result.stdout, /hidden|private/);
   });
 
-test("raw write redacts patterned query keys in preview and journal", async () => {
-  const file = await queryFile({
-    "password=hidden": "private",
-    "[redacted-key-1]": "visible",
-  });
-  const args = writeArgs("ops", "--query-file", file);
-  const preview = await run(args);
-  assert.equal(preview.code, 0, preview.stdout);
-  assert.doesNotMatch(preview.stdout, /hidden|private/);
-  const path = (value(preview.stdout).preview as { path: string }).path;
-  const params = new URL(path, "https://example.invalid").searchParams;
-  assert.equal(params.get("[redacted-key-2]"), "[redacted]");
-  assert.equal(params.get("[redacted-key-1]"), "visible");
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  const env = await state();
-  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run([...args, "--execute", "--confirm", confirm], env);
-  assert.equal(result.code, 0, result.stdout);
-  assert.doesNotMatch(JSON.stringify(await journal(env)), /hidden|private/);
-});
-
 for (const status of [200, 403])
   test(`raw write ${status} redacts embedded credentials and intervening aliases`, async () => {
     const pair = {
@@ -1581,16 +1166,6 @@ for (const status of [200, 403])
       file,
       JSON.stringify({ pair, reversed, serialized: JSON.stringify(reversed) }),
     );
-    const args = writeArgs("ops", "--body-file", file);
-    const preview = await run(args);
-    assert.equal(preview.code, 0, preview.stdout);
-    const previewData = value(preview.stdout).preview as {
-      body: { pair: unknown; reversed: unknown; serialized: string };
-      confirm: string;
-    };
-    assert.deepEqual(previewData.body.pair, expected);
-    assert.deepEqual(previewData.body.reversed, expectedReversed);
-    assert.deepEqual(JSON.parse(previewData.body.serialized), expectedReversed);
     recordedResponse(
       "PATCH /example/entities/things/v1",
       status,
@@ -1598,7 +1173,7 @@ for (const status of [200, 403])
       true,
     );
     const result = await run(
-      [...args, "--execute", "--confirm", previewData.confirm],
+      writeArgs("ops", "--body-file", file),
       await state(),
     );
     assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
@@ -1614,49 +1189,13 @@ for (const status of [200, 403])
     );
   });
 
-test("raw write redacts serialized pairs in preview and journal", async () => {
-  const pair =
-    '{ "key" : "api_key", "value" : "pairsecret", "label": "visible", "label": 2 }';
-  const file = join(directory, "pair-body.json");
-  await writeFile(file, JSON.stringify({ payload: pair }));
-  const query = await queryFile({ filter: pair });
-  const args = writeArgs("ops", "--body-file", file, "--query-file", query);
-  const preview = await run(args);
-  assert.equal(preview.code, 0, preview.stdout);
-  assert.doesNotMatch(preview.stdout, /pairsecret/);
-  assert.match(preview.stdout, /visible/);
-  const previewBody = (
-    value(preview.stdout).preview as { body: { payload: string } }
-  ).body;
-  assert.equal(
-    previewBody.payload,
-    '{ "key" : "api_key", "value" : "[redacted]", "label": "visible", "label": 2 }',
-  );
-  const confirm = (value(preview.stdout).preview as Record<string, string>)
-    .confirm!;
-  const env = await state();
-  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run([...args, "--execute", "--confirm", confirm], env);
-  assert.equal(result.code, 0, result.stdout);
-  assert.doesNotMatch(JSON.stringify(await journal(env)), /pairsecret/);
-  assert.match(
-    decodeURIComponent(JSON.stringify(await journal(env))),
-    /visible/,
-  );
-  const recorded = (await journal(env))[0]!.path as string;
-  assert.equal(
-    new URL(`https://example.invalid${recorded}`).searchParams.get("filter"),
-    '{ "key" : "api_key", "value" : "[redacted]", "label": "visible", "label": 2 }',
-  );
-});
-
 test("scopes distinguishes raw routes from registered commands", async () => {
   const result = await run(["scopes"]);
   assert.equal(result.code, 0, result.stdout);
   assert.match(result.stdout, /raw routes require the scopes Falcon documents/);
   assert.match(
     result.stdout,
-    /gated raw writes under N5 can send caller-supplied GraphQL/,
+    /raw writes under N5 can also send caller-supplied GraphQL/,
   );
 });
 
@@ -1670,40 +1209,6 @@ for (const status of [200, 403])
       null,
     );
   });
-
-test("raw write reports a failed outcome journal after sending", async () => {
-  const shim = join(process.cwd(), ".typescript-build", "raw-fault.so");
-  execFileSync("/usr/bin/gcc", [
-    "-B/usr/bin/",
-    "-shared",
-    "-fPIC",
-    "-Wall",
-    "-Wextra",
-    "-Werror",
-    "-o",
-    shim,
-    "tests/typescript/native-fault.c",
-    "-ldl",
-  ]);
-  const file = await body();
-  const confirm = await confirmValue("ops", file);
-  const env = await state();
-  recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-  const result = await run(
-    writeArgs("ops", "--body-file", file, "--execute", "--confirm", confirm),
-    {
-      ...env,
-      LD_PRELOAD: shim,
-      FALCON_TEST_FILE: env.FALCON_AXI_WRITE_LOG,
-      FALCON_TEST_FLUSH_NUMBER: "3",
-    },
-  );
-  assert.equal(result.code, 1, result.stdout);
-  assert.equal(requests().length, 1);
-  assert.match(result.stdout, /was sent/);
-  assert.match(result.stdout, /Reconcile the target before retrying/);
-  assert.equal(value(result.stdout).upstream_status, 200);
-});
 
 test("raw output redacts exact secret pairs and preserves metadata", async () => {
   recordedResponse("GET /user-management/entities/users/v1", 200, {
@@ -1765,29 +1270,6 @@ for (const status of [200, 403])
     assert.deepEqual(JSON.parse(body.serialized), expected);
   });
 
-test("raw write preview preserves structured secret metadata", async () => {
-  const file = join(directory, "structured-secret.json");
-  const structured = {
-    password: { value: "hidden", expires: { value: "tomorrow" } },
-  };
-  await writeFile(
-    file,
-    JSON.stringify({ ...structured, serialized: JSON.stringify(structured) }),
-  );
-  const result = await run(writeArgs("ops", "--body-file", file));
-  assert.equal(result.code, 0, result.stdout);
-  const body = (
-    value(result.stdout).preview as {
-      body: { password: unknown; serialized: string };
-    }
-  ).body;
-  const expected = {
-    password: { value: "[redacted]", expires: { value: "tomorrow" } },
-  };
-  assert.deepEqual(body.password, expected.password);
-  assert.deepEqual(JSON.parse(body.serialized), expected);
-});
-
 for (const status of [200, 403])
   test(`raw response ${status} redacts reversed pairs and nested arrays`, async () => {
     const structured = {
@@ -1819,25 +1301,6 @@ for (const status of [200, 403])
       '{"value":"public","key":"api_key","value":"[redacted]","key":"retention_days","token":[["[redacted]"]]}',
     );
   });
-
-test("raw write preview redacts reversed pairs and nested arrays", async () => {
-  const file = join(directory, "reversed-pair.json");
-  await writeFile(
-    file,
-    JSON.stringify({
-      value: "hidden-pair",
-      key: "api_key",
-      token: [["hidden-array"]],
-    }),
-  );
-  const result = await run(writeArgs("ops", "--body-file", file));
-  assert.equal(result.code, 0, result.stdout);
-  assert.deepEqual((value(result.stdout).preview as { body: unknown }).body, {
-    value: "[redacted]",
-    key: "api_key",
-    token: [["[redacted]"]],
-  });
-});
 
 for (const status of [200, 403])
   test(`raw response ${status} redacts registered numeric credentials`, async () => {
@@ -1891,24 +1354,14 @@ for (const status of [200, 403])
     const text = '{"number":91234567890,"match":1.23456789e8}';
     const file = join(directory, "numeric-substring.json");
     await writeFile(file, text);
-    const args = writeArgs("ops", "--body-file", file);
-    const env = { ...(await state()), ARTIUM_SECRET_0: "123456789" };
-    const preview = await run(args, env);
-    assert.equal(preview.code, 0, preview.stdout);
-    const body = (
-      value(preview.stdout).preview as {
-        body: Record<string, unknown>;
-      }
-    ).body;
-    assert.equal(body.number, 91234567890);
-    assert.equal(body.match, "[redacted]");
-    const confirm = (value(preview.stdout).preview as Record<string, string>)
-      .confirm!;
     dynamicResponse("PATCH /example/entities/things/v1", () => ({
       status,
       body: Buffer.from(text),
     }));
-    const result = await run([...args, "--execute", "--confirm", confirm], env);
+    const result = await run(writeArgs("ops", "--body-file", file), {
+      ...(await state()),
+      ARTIUM_SECRET_0: "123456789",
+    });
     assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
     const response = value(result.stdout)[
       status === 200 ? "body" : "upstream_body"
@@ -1940,35 +1393,21 @@ for (const status of [200, 403])
   });
 
 for (const status of [200, 403])
-  test(`raw write preserves decimal text in preview and response ${status}`, async () => {
+  test(`raw write preserves decimal text in response ${status}`, async () => {
     const text =
       '{"data":"visible","key":"api_key","value":"hidden","threshold":0.10000000000000001,"count":1.0}';
     const file = join(directory, "decimal-body.json");
     await writeFile(file, text);
-    const args = writeArgs("ops", "--body-file", file);
-    const preview = await run(args);
-    assert.equal(preview.code, 0, preview.stdout);
-    const previewBody = (
-      value(preview.stdout).preview as {
-        body: Record<string, unknown>;
-      }
-    ).body;
-    assert.equal(previewBody.value, "[redacted]");
-    assert.equal(previewBody.threshold, 0.1);
-    assert.equal(previewBody.count, 1);
-    assert.match(preview.stdout, /threshold: 0\.10000000000000001/);
-    assert.match(preview.stdout, /count: 1\.0/);
-    const confirm = (value(preview.stdout).preview as Record<string, string>)
-      .confirm!;
     dynamicResponse("PATCH /example/entities/things/v1", () => ({
       status,
       body: Buffer.from(text),
     }));
     const result = await run(
-      [...args, "--execute", "--confirm", confirm],
+      writeArgs("ops", "--body-file", file),
       await state(),
     );
     assert.equal(result.code, status === 200 ? 0 : 1, result.stdout);
+    assert.equal(requests()[0]!.body, text);
     const responseBody = value(result.stdout)[
       status === 200 ? "body" : "upstream_body"
     ] as Record<string, unknown>;
@@ -2004,27 +1443,4 @@ for (const alias of ["value", "val", "values", "string_value"])
       ],
     );
     assert.deepEqual(JSON.parse(body.serialized), body.pairs);
-  });
-
-for (const alias of ["val", "values", "string_value"])
-  test(`raw write redacts ${alias} query pairs in preview and journal`, async () => {
-    const file = await queryFile({
-      data: "visible",
-      [alias]: "hidden",
-      key: "api_key",
-    });
-    const args = writeArgs("ops", "--query-file", file);
-    const preview = await run(args);
-    assert.equal(preview.code, 0, preview.stdout);
-    assert.doesNotMatch(preview.stdout, /hidden/);
-    assert.match(preview.stdout, /data=visible/);
-    const confirm = (value(preview.stdout).preview as Record<string, string>)
-      .confirm!;
-    const env = await state();
-    recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-    const result = await run([...args, "--execute", "--confirm", confirm], env);
-    assert.equal(result.code, 0, result.stdout);
-    const records = JSON.stringify(await journal(env));
-    assert.doesNotMatch(records, /hidden/);
-    assert.match(records, /data=visible/);
   });

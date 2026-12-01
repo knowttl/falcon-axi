@@ -17,7 +17,6 @@ import {
   validateSearchBody,
 } from "./search-authority.js";
 import { inspectRtrGrant, consumeRtrGrant } from "../rtr.js";
-import { consumeRawGrant } from "../raw.js";
 import { RAW_RESPONSE_LIMIT, routeProblem } from "./raw-authority.js";
 import { policyRuleCreateBody, policyRuleDeleteTarget } from "./policy-rule.js";
 import {
@@ -45,11 +44,14 @@ interface Prepared {
     | "identity-policy-write"
     | "identity-graphql-write";
   rtr?: object;
-  raw?: { grant: object | undefined };
+  raw?: true;
   operationId?: string;
   uniqueJsonMembers?: boolean;
+  mutation?: true;
 }
 const permits = new WeakSet<Prepared>();
+const readOnly = (): boolean =>
+  /^(true|1)$/i.test(process.env.FALCON_AXI_READ_ONLY ?? "false");
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 function isUtf8(bytes: Uint8Array): boolean {
   try {
@@ -95,12 +97,17 @@ async function send(
       prepared.exception === "identity-policy-write" &&
       prepared.method === "DELETE";
     const body: unknown = deleting ? undefined : JSON.parse(prepared.body);
+    const graphql =
+      prepared.exception === "graphql-query"
+        ? acceptedGraphqlBody(body)
+        : undefined;
     const accepted = deleting
       ? prepared.body === "" &&
         policyRuleDeleteTarget(prepared.path.split("?ids=")[1]) ===
           prepared.path
       : prepared.exception === "graphql-query"
-        ? acceptedGraphqlBody(body)
+        ? graphql !== undefined &&
+          (graphql === "mutation") === (prepared.mutation === true)
         : prepared.exception === "identity-graphql-write"
           ? trafficExclusionRemoveAccepted(body, prepared.body)
           : prepared.exception === "malquery-search"
@@ -110,6 +117,11 @@ async function send(
       throw new CliError(
         "READ_ONLY_VIOLATION",
         "request body authority was refused",
+      );
+    if (graphql === "mutation" && readOnly())
+      throw new CliError(
+        "READ_ONLY_VIOLATION",
+        "FALCON_AXI_READ_ONLY forbids GraphQL mutations",
       );
   }
   if (
@@ -128,8 +140,11 @@ async function send(
         "READ_ONLY_VIOLATION",
         "raw route authority was refused",
       );
-    if (prepared.method !== "GET")
-      consumeRawGrant(prepared.raw.grant, prepared);
+    if (prepared.method !== "GET" && readOnly())
+      throw new CliError(
+        "READ_ONLY_VIOLATION",
+        "FALCON_AXI_READ_ONLY forbids raw writes",
+      );
   }
   const rawResponse =
     !!prepared.raw ||
@@ -365,6 +380,7 @@ async function acquire(
       const response = await send(prepared, signal);
       if (
         !replay ||
+        prepared.mutation ||
         attempt >= 3 ||
         ![429, 500, 502, 503, 504].includes(response.status)
       )
@@ -690,6 +706,7 @@ export function requestException(
   let path = descriptor.path;
   let body: unknown;
   let exception: Prepared["exception"];
+  let mutation = false;
   if (["StartSearchV1", "GetSearchStatusV1", "StopSearchV1"].includes(id)) {
     const keys =
       id === "StartSearchV1" ? ["repository", "body"] : ["repository", "id"];
@@ -735,6 +752,7 @@ export function requestException(
       )
         invalid();
       body = graphqlQueryBody(authority.query!, authority.variables ?? {});
+      mutation = acceptedGraphqlBody(body) === "mutation";
     } else {
       if (
         keys.some((key) => !["document", "variables"].includes(key)) ||
@@ -759,11 +777,12 @@ export function requestException(
     exception = "identity-policy-write";
   } else invalid();
   if (
-    /^(true|1)$/i.test(process.env.FALCON_AXI_READ_ONLY ?? "false") &&
+    readOnly() &&
     (descriptor.effect === "search-lifecycle" ||
       descriptor.effect === "malquery-search" ||
       descriptor.effect === "identity-policy-write" ||
-      exception === "identity-graphql-write")
+      exception === "identity-graphql-write" ||
+      mutation)
   )
     throw new CliError(
       "READ_ONLY_VIOLATION",
@@ -771,7 +790,9 @@ export function requestException(
         ? "FALCON_AXI_READ_ONLY forbids identity policy rule writes"
         : exception === "identity-graphql-write"
           ? "FALCON_AXI_READ_ONLY forbids traffic inspection exclusion changes"
-          : "FALCON_AXI_READ_ONLY forbids search lifecycle changes",
+          : mutation
+            ? "FALCON_AXI_READ_ONLY forbids GraphQL mutations"
+            : "FALCON_AXI_READ_ONLY forbids search lifecycle changes",
     );
   const serialized = body === undefined ? "" : JSON.stringify(body);
   return acquire(
@@ -781,6 +802,7 @@ export function requestException(
       path,
       body: serialized,
       ...(exception ? { exception } : {}),
+      ...(mutation ? { mutation: true as const } : {}),
       uniqueJsonMembers:
         responseOptions?.uniqueJsonMembers === true ||
         exception === "identity-graphql-write",
@@ -799,7 +821,8 @@ export function requestException(
     id !== "StartSearchV1" &&
       descriptor.effect !== "malquery-search" &&
       descriptor.effect !== "identity-policy-write" &&
-      exception !== "identity-graphql-write",
+      exception !== "identity-graphql-write" &&
+      !mutation,
   );
 }
 
@@ -808,7 +831,6 @@ export function requestRaw(
   path: string,
   query: string,
   body: string,
-  grant: object | undefined,
   base: string,
   token: string,
   allowUnknown: boolean,
@@ -820,7 +842,7 @@ export function requestRaw(
       method,
       path: path + (query ? `?${query}` : ""),
       body,
-      raw: { grant },
+      raw: true,
       headers: {
         authorization: `Bearer ${token}`,
         "user-agent": `falcon-axi/${VERSION}`,

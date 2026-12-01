@@ -5,6 +5,6 @@
     "graphql",
     "--help"
   ],
-  "comment": "identity graphql help records the parser-checked query document added under design section 4.4, and states that incidents and the remaining assessment reads have no fixed command and are read through a caller-written query.",
+  "comment": "identity graphql help records the parser-checked query document added under design section 4.4, and states that incidents and the remaining assessment reads have no fixed command and are read through a caller-written query. The passthrough write policy (design sections 0 and 4.4) lets identity graphql send one mutation, never replayed or paged, unless FALCON_AXI_READ_ONLY is set, so the help describes queries and mutations and adds a mutation example.",
   "exit_code": 0
 }

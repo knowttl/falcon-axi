@@ -23,35 +23,6 @@ import { requestRaw } from "./transport/https.js";
 import type { Response } from "./transport/https.js";
 import { routeProblem } from "./transport/raw-authority.js";
 
-interface Claim {
-  readonly origin: string;
-  readonly method: string;
-  readonly path: string;
-  readonly body: string;
-}
-const grants = new WeakMap<object, Claim>();
-const deny = (): CliError =>
-  new CliError(
-    "READ_ONLY_VIOLATION",
-    "raw write does not match this run's execution authority",
-  );
-export function consumeRawGrant(
-  grant: object | undefined,
-  prepared: { origin: string; method: string; path: string; body: string },
-): void {
-  const claim = grant && grants.get(grant);
-  if (
-    !claim ||
-    readOnly() ||
-    claim.origin !== prepared.origin ||
-    claim.method !== prepared.method ||
-    claim.path !== prepared.path ||
-    claim.body !== prepared.body
-  )
-    throw deny();
-  grants.delete(grant!);
-}
-
 const BODY_LIMIT = 1024 * 1024;
 export function readJsonInput(
   file: string,
@@ -75,7 +46,6 @@ interface RawRequest {
   method: string;
   path: string;
   query: string;
-  target: string;
   body: string;
 }
 export function validateRawQuerySecrets(query: string): void {
@@ -90,9 +60,7 @@ export function validateRawQuerySecrets(query: string): void {
       ["Use --query-file <path|-> with a JSON object for secret query values"],
     );
 }
-export function validateRawInvocation(
-  invocation: Invocation,
-): RawRequest & { executing: boolean; confirm: string | undefined } {
+export function validateRawInvocation(invocation: Invocation): RawRequest {
   const { command, flags } = invocation;
   const writing = command.name === "raw write";
   const method = writing ? (flags.get("--method") ?? "").toUpperCase() : "GET";
@@ -173,27 +141,16 @@ export function validateRawInvocation(
       );
     body = input.text;
   }
-  const executing = flags.has("--execute");
-  if (writing && executing && readOnly())
+  if (writing && readOnly())
     throw new CliError(
       "READ_ONLY_VIOLATION",
       "FALCON_AXI_READ_ONLY forbids raw writes",
     );
-  if (!writing && (executing || flags.has("--confirm")))
-    throw new CliError(
-      "VALIDATION_ERROR",
-      "--execute and --confirm are only valid for raw write",
-    );
-  if (flags.has("--confirm") && !executing)
-    throw new CliError("VALIDATION_ERROR", "--confirm requires --execute");
   return {
     method,
     path,
     query,
-    target: query ? `${path}?${query}` : path,
     body,
-    executing,
-    confirm: flags.get("--confirm"),
   };
 }
 
@@ -538,65 +495,46 @@ export async function rawRun(
   allowUnknown: boolean,
   signal: AbortSignal,
 ): Promise<void> {
-  const { method, path, query, target, body } = request;
-  if (method === "GET") {
-    const session = await authenticate(credential, base, allowUnknown, signal);
-    const response = await requestRaw(
+  const { method, path, query, body } = request;
+  const writing = method !== "GET";
+  const reconcileHelp = writing
+    ? [
+        "Reconcile the target before retrying",
+        "Raw writes read no target state and detect no no-ops",
+      ]
+    : undefined;
+  const session = await authenticate(credential, base, allowUnknown, signal);
+  let response: Response;
+  try {
+    response = await requestRaw(
       method,
       path,
       query,
-      "",
-      undefined,
+      body,
       session.base,
       session.token,
       allowUnknown,
       signal,
     );
-    observeRate(session, response);
-    if (response.status < 200 || response.status >= 300)
-      throw failure(response);
-    process.stdout.write(render(present(response), [], true));
-    return;
+  } catch (error) {
+    if (!reconcileHelp) throw error;
+    throw error instanceof CliError
+      ? new CliError(error.code, error.message, reconcileHelp, error.details)
+      : new CliError(
+          "UNKNOWN",
+          "the raw write outcome is unknown",
+          reconcileHelp,
+        );
   }
-  await runGatedWrite({
-    operationName: "raw-write",
-    method,
-    path,
-    query,
-    body,
-    executing: request.executing,
-    confirm: request.confirm,
-    credential,
-    base,
-    allowUnknown,
-    signal,
-    refusal: [
-      "raw writes require explicit profile opt-in",
-      'Set "writes": {"allowWrites": true, "operations": ["raw-write"]} on the selected file profile',
-    ],
-    pendingHelp: [
-      "Add --execute --confirm '<confirm>' to send this request once; it is never replayed automatically",
-      "Raw writes read no target state and detect no no-ops; reconcile an unknown outcome before retrying",
-    ],
-    send: async (session) => {
-      const grant = {};
-      grants.set(grant, {
-        origin: origin(session.base, allowUnknown),
-        method,
-        path: target,
-        body,
-      });
-      return requestRaw(
-        method,
-        path,
-        query,
-        body,
-        grant,
-        session.base,
-        session.token,
-        allowUnknown,
-        signal,
-      );
-    },
-  });
+  observeRate(session, response);
+  if (writing && response.binary)
+    throw new CliError(
+      "UPSTREAM_ERROR",
+      "the raw write was sent but the response is binary",
+      reconcileHelp,
+      { status: response.status },
+    );
+  if (response.status < 200 || response.status >= 300)
+    throw failure(response, reconcileHelp);
+  process.stdout.write(render(present(response), [], true));
 }

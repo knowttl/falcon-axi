@@ -10,8 +10,9 @@ import { requestException } from "./transport/https.js";
 import {
   document,
   graphqlConnections,
-  parseQueryDocument,
+  parseGraphqlDocument,
 } from "./transport/search-authority.js";
+import { readOnly } from "./rtr-policy.js";
 import { observeRate, responseFailure } from "./auth.js";
 import { malformed } from "./response.js";
 
@@ -85,7 +86,7 @@ export function loadGraphqlQuery(value: string | undefined): string {
   } else {
     text = value;
   }
-  return parseQueryDocument(text);
+  return text;
 }
 export function loadGraphqlVariables(
   value: string | undefined,
@@ -126,9 +127,25 @@ const pageError = (
 export function validateIdentity(invocation: Invocation): void {
   const { command, flags, id } = invocation;
   if (command.name === "identity graphql") {
-    invocation.graphqlQuery = loadGraphqlQuery(flags.get("--query"));
+    const { source, mutation } = parseGraphqlDocument(
+      loadGraphqlQuery(flags.get("--query")),
+    );
+    invocation.graphqlQuery = source;
     loadGraphqlVariables(flags.get("--variables"));
-    if (flags.has("--limit") || flags.has("--cursor") || flags.has("--all")) {
+    const paging =
+      flags.has("--limit") || flags.has("--cursor") || flags.has("--all");
+    if (mutation && paging)
+      throw new CliError(
+        "VALIDATION_ERROR",
+        "--limit, --cursor, and --all apply only to query operations",
+        ["A mutation is sent once and is never paged or replayed"],
+      );
+    if (mutation && readOnly())
+      throw new CliError(
+        "READ_ONLY_VIOLATION",
+        "FALCON_AXI_READ_ONLY forbids GraphQL mutations",
+      );
+    if (paging) {
       const { connections, alias, directive, duplicate } = graphqlConnections(
         invocation.graphqlQuery,
       );
@@ -211,7 +228,7 @@ export async function identity(domain: Domain): Promise<Output> {
           `this API client is not permitted to read ${subject}`,
           [
             `Grant ${scopes[0]} to the API client in the Falcon console under Support and resources > API clients and keys`,
-            "The GraphQL scope is labelled write because Falcon requires it even for read-only queries; identity graphql sends only documents whose operations are queries",
+            "Falcon requires the GraphQL write scope for queries as well as mutations",
             "The selected fields may also require Identity Protection Entities:read, Identity Protection Timeline:read, Identity Protection Assessment:read, or Identity Protection Detections:read",
             "The Identity Protection scopes appear in the console only for tenants licensed for Falcon Identity Protection",
             "Run `falcon-axi scopes` for the matrix",

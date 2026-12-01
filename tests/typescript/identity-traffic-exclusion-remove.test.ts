@@ -563,13 +563,39 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       assert.equal(wire.length, 0);
     });
 
-    test("S13 identity graphql still refuses the traffic inspection exclusion mutation", async () => {
+    const callerMutation =
+      'mutation { removeFromTrafficInspectionExclusionList(input: { ipList: ["192.0.2.10"] }) { __typename } }';
+    test("S13 identity graphql sends a caller-written traffic inspection exclusion mutation without the write gate", async () => {
+      dynamicResponse("api_preempt_proxy_post_graphql", () => ({
+        status: 200,
+        body: {
+          data: {
+            removeFromTrafficInspectionExclusionList: {
+              __typename: "SyntheticResult",
+            },
+          },
+        },
+      }));
       const result = await run([
         "identity",
         "graphql",
         "--query",
-        'mutation { removeFromTrafficInspectionExclusionList(input: { ipList: ["192.0.2.10"] }) { __typename } }',
+        callerMutation,
       ]);
+      assert.equal(result.code, 0, result.stdout);
+      assert.equal(requests().length, 1);
+      assert.equal(requests()[0]!.url, route);
+      assert.deepEqual(JSON.parse(requests()[0]!.body), {
+        query: callerMutation,
+        variables: {},
+      });
+    });
+
+    test("S13 identity graphql refuses the traffic inspection exclusion mutation under FALCON_AXI_READ_ONLY", async () => {
+      const result = await run(
+        ["identity", "graphql", "--query", callerMutation],
+        { FALCON_AXI_READ_ONLY: "1" },
+      );
       assert.equal(result.code, 1, result.stdout);
       assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
       assert.equal(wire.length, 0);

@@ -64,10 +64,10 @@ const declarations: Command[] = [
   {
     name: "raw write",
     summary:
-      "  raw write                 preview or send one guarded Falcon API write",
+      "  raw write                 send one Falcon API write with the selected profile",
     order: 2385,
-    values: ["method", "path", "query", "query-file", "body-file", "confirm"],
-    booleans: ["execute"],
+    values: ["method", "path", "query", "query-file", "body-file"],
+    booleans: [],
     operations: [],
   },
   {
