@@ -23,7 +23,7 @@ The permitted HTTPS sink enforces the transport boundary.
 Captain exception N1 admits exactly `StartSearchV1` and `StopSearchV1` with `NGSIEM:write`.
 The [N4 design contract](design/v1.md#46-malquery-pattern-search-captain-exception-n4) owns MalQuery search admission, pattern and result bounds, and hunt/download exclusions.
 Captain exception N2 admits exactly `api_preempt_proxy_post_graphql` with `Identity Protection GraphQL:write`.
-These are closed ID allowlists; they do not authorize additional writes.
+These allowlists restrict which operation IDs the exceptions can use.
 See [search lifecycle](design/v1.md#43-ng-siem-search-was-excluded-on-the-credential-scope-test-and-captain-exception-n1-reversed-it) and [Identity Protection](design/v1.md#44-the-identity-protection-directory-was-excluded-on-the-credential-scope-test-and-captain-exception-n2-reversed-it) for exception history and contracts.
 
 `FALCON_AXI_READ_ONLY=1` blocks `search start`, `search stop`, `identity activity`, `host usb`, `malquery search`, RTR execution, every `raw write`, every `identity graphql` mutation, `identity rule create --execute`, `identity rule delete --execute`, and `identity traffic-exclusion remove --execute` before authentication.
@@ -31,7 +31,7 @@ Unset, `0`, or `false`, it leaves passthrough writes open; it refuses them only 
 Search status, `raw get`, `identity graphql` queries, local RTR previews, identity rule create and delete previews, traffic inspection exclusion removal previews, and passive RTR history remain available.
 See the [switch contract](design/v1.md#52-accepted-input-channels-in-precedence-order) for accepted values.
 It does not change the Identity Protection query contract in §4.4.
-Registered commands provide no host containment, quarantine release, or ingest surface; `identity graphql` is the ungated GraphQL mutation passthrough.
+See the [command surface exclusions](design/v1.md#15-command-surface-classes-without-a-dedicated-command) for operations without a dedicated command.
 `identity rule create` and `identity rule delete` are the registered policy-rule writes, and both use the write gate.
 See the [traffic exclusion removal contract](design/v1.md#gated-traffic-inspection-exclusion-removal) for the fixed mutation and its verification reads.
 RTR history reads session metadata and audit records without opening or executing a session, including under READ_ONLY.

@@ -69,7 +69,6 @@ Every advertised command must exist in the TypeScript registry and its generated
 
 Read the [design index](docs/design/README.md) before changing command behavior or implementation structure.
 Preserve the [design stance](docs/design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions), the shipped registry, the write gate for dedicated write commands, and the single network sink.
-Passthrough writes (`raw write` and `identity graphql` mutations) stay ungated and keep their own send path; do not route them through the write gate or loosen the gate to change them.
 Each new endpoint needs the documented scope and first-party corroborating evidence in its registry entry.
 Use conventional commit titles and keep pull requests focused on a reviewable behavior change.
 Do not hand-edit the generated changelog.

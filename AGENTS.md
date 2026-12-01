@@ -6,7 +6,7 @@ This file is the project's committed home for project-intrinsic agent knowledge:
 
 ## v1 stance
 
-**`docs/design/v1.md` §0 owns the stance: reads and writes are both in scope, every dedicated write command uses the write gate, and the passthrough commands (`raw get`, `raw write`, `identity graphql`) send writes as freely as reads unless `FALCON_AXI_READ_ONLY` is set to `1` or `true`.**
+**`docs/design/v1.md` §0 owns the stance, including the dedicated write gate and the policy for `raw write` and `identity graphql` mutations.**
 The generated command reference in `docs/commands.md` owns delivery status.
 A new write command needs its operation evidenced and its own review.
 The shipped registry and its gates stay until that review.
@@ -62,7 +62,7 @@ AXI credential profiles with `auth status`, `profile list`, and `config path`, t
 `detection summary`, `host list`, `host show`, `host logins`, `host network`, `account list`, `account show`, `asset list`, `asset show`, `application list`, `login list`, `vuln list`, `vuln show`, `cve list`, `cve show`,
 `actor list`, `actor show`, `report list`, `report show`, `indicator list`, `indicator show`),
 the NG-SIEM search lifecycle (`search start`, `search status`,
-`search stop`), the Identity Protection GraphQL reads (`identity list`, `identity show`, `identity timeline`, `identity assessment`, `identity graphql`),
+`search stop`), the Identity Protection GraphQL reads (`identity list`, `identity show`, `identity timeline`, `identity assessment`) and passthrough (`identity graphql`),
 the REST sensor inventory (`identity sensor list`, `identity sensor aggregate`, `identity sensor show`),
 the container and serverless reads (`container list`, `image list`, `image vulnerabilities`, `serverless list`),
 the Data Protection configuration reads (`classification list`, `classification show`, `data-policy list`, `data-policy show`),

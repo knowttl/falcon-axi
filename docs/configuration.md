@@ -68,7 +68,7 @@ Gated write commands are off unless a file profile opts in; environment profiles
 
 Both `allowWrites: true` and the command's operation name in `operations` are required, including to preview.
 `identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove` use `"identity-rule-create"`, `"identity-rule-delete"`, and `"identity-traffic-exclusion-remove"`.
-`raw write` and `identity graphql` mutations need no opt-in; see [Raw API](read-only.md#raw-api).
+For `raw write` and `identity graphql` mutations, see the [passthrough policy](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions).
 A `"raw-write"` entry left in `operations` is accepted and has no effect.
 
 ## Selection and overrides
@@ -85,9 +85,7 @@ Tenant discovery is not provided.
 The [README environment table](../README.md#configuration) lists the CLI's configuration and host-detection inputs.
 No credentials, profile, or child tenant are selected by default when no usable source exists.
 The read-only switch defaults to `false` and accepts `1` / `true` or `0` / `false`, case-insensitively; other values fail with `CONFIG_INVALID` before authentication.
-When enabled, it blocks `search start`, `search stop`, `identity activity`, `host usb`, `malquery search`, RTR execution, gated write execution, every `raw write`, and every `identity graphql` mutation.
-`raw get`, Identity GraphQL queries, search status, passive RTR history, and local previews remain available.
-When it is unset or false, passthrough writes are open.
+See [shipped enforcement](read-only.md#closed-transport-boundary) for the operations the switch blocks and the commands that remain available.
 
 Deprecated aliases emit a stderr warning, and their replacements win when both are set:
 

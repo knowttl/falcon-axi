@@ -1,6 +1,6 @@
 # falcon-axi
 
-Read CrowdStrike Falcon from the shell with compact, structured results for agents and the humans running them.
+Work with CrowdStrike Falcon from the shell with compact, structured results for agents and the humans running them.
 
 The TypeScript package provides the `falcon-axi` and `falcon-axi-hook` executables.
 The [distribution record](docs/distribution/typescript-transition.md) preserves the Python rollback proof and separate publication gates.
@@ -15,12 +15,8 @@ Python 0.9.0 remains available from its [release source](https://github.com/know
 Raw Falcon APIs leave agents stitching together routes, pagination, and large product-specific responses.
 falcon-axi provides verified routes, bounded pages, compact TOON output, and actionable next-step hints.
 Reads and writes are both in scope wherever the Falcon API offers them.
-Every dedicated write command uses the [write gate](docs/design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions): a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and the write journal; the read-only switch wins.
-The gated confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
-The passthrough commands `raw write` and `identity graphql` send writes and mutations as freely as reads, with no write gate; set `FALCON_AXI_READ_ONLY=1` to refuse them.
-The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
-For `raw get`, the caller must choose a documented read route; GET routes are not checked for side effects.
-This release does not add a write command.
+Dedicated write commands use the [write gate](docs/design/v1.md#the-write-gate).
+`raw write` and `identity graphql` mutations send immediately, so set `FALCON_AXI_READ_ONLY=1` to refuse them.
 Synthetic offline checks verify local behavior and safety constraints; they do not claim live-tenant validation.
 
 ## Quickstart
@@ -105,15 +101,10 @@ What ships today is below.
 Registered commands can create NG-SIEM jobs, run bounded MalQuery searches, and open guarded RTR sessions; raw requests depend on the selected route.
 RTR previews locally; execution requires profile opt-in, a fixed command allowlist, `--execute`, and exact `--confirm`.
 `raw get` sends a GET to any validated Falcon API path; choose a route documented by CrowdStrike as a read.
-`raw write` sends one POST, PUT, PATCH or DELETE with no profile opt-in, preview, confirmation, or journal, and never replays it.
-`identity graphql` accepts one caller-written query or mutation document.
-A query can retry eligible upstream failures and can page over a supported connection.
-A mutation needs no profile opt-in, preview, confirmation, or journal and is sent once without replay.
-Falcon authorizes the selected route using the API client's scopes.
-Raw output preserves fields while redacting secrets in their names and values.
+See the [raw API guidance](docs/read-only.md#raw-api) for write methods, input limits, and recovery.
 Set `FALCON_AXI_READ_ONLY=1` to block the operations listed in [shipped enforcement](docs/read-only.md).
 Passive history, local previews, and Identity Protection query reads remain available.
-See the [Identity Protection GraphQL contract](docs/design/v1.md#44-the-identity-protection-directory-was-excluded-on-the-credential-scope-test-and-captain-exception-n2-reversed-it) for queries and gated removal.
+See the [Identity Protection GraphQL contract](docs/design/v1.md#44-the-identity-protection-directory-was-excluded-on-the-credential-scope-test-and-captain-exception-n2-reversed-it) for queries, caller-written mutations, and gated removal.
 Credentials use environment or file references; tokens stay in memory, and credentials and standalone tenant CIDs are redacted.
 Composite detection IDs retain embedded tenant CIDs, so treat investigation output as sensitive.
 See [shipped enforcement](docs/read-only.md) for gates, data handling, and recovery.
