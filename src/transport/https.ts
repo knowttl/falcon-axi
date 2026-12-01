@@ -783,8 +783,7 @@ export function requestException(
     (descriptor.effect === "search-lifecycle" ||
       descriptor.effect === "malquery-search" ||
       descriptor.effect === "identity-policy-write" ||
-      exception === "identity-graphql-write" ||
-      mutation)
+      exception === "identity-graphql-write")
   )
     throw new CliError(
       "READ_ONLY_VIOLATION",
@@ -792,9 +791,7 @@ export function requestException(
         ? "FALCON_AXI_READ_ONLY forbids identity policy rule writes"
         : exception === "identity-graphql-write"
           ? "FALCON_AXI_READ_ONLY forbids traffic inspection exclusion changes"
-          : mutation
-            ? "FALCON_AXI_READ_ONLY forbids GraphQL mutations"
-            : "FALCON_AXI_READ_ONLY forbids search lifecycle changes",
+          : "FALCON_AXI_READ_ONLY forbids search lifecycle changes",
     );
   const serialized = body === undefined ? "" : JSON.stringify(body);
   return acquire(

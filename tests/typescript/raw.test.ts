@@ -12,7 +12,6 @@ import {
   recordedResponse,
   dynamicResponse,
 } from "./s01.test.js";
-import { requestRaw } from "../../src/transport/https.js";
 
 let config: string;
 beforeEach(async () => {
@@ -950,33 +949,43 @@ test("raw get still sends when FALCON_AXI_READ_ONLY is set", async () => {
   assert.equal(requests().length, 1);
 });
 
-test("the transport sink refuses a raw write when FALCON_AXI_READ_ONLY is set", async () => {
-  const previous = process.env.FALCON_AXI_READ_ONLY;
-  process.env.FALCON_AXI_READ_ONLY = "1";
-  try {
-    await assert.rejects(
-      requestRaw(
-        "PATCH",
-        "/example/entities/things/v1",
-        "",
-        "{}",
-        "https://api.crowdstrike.com",
-        "synthetic",
-        false,
-        new AbortController().signal,
-      ),
-      { code: "READ_ONLY_VIOLATION" },
-    );
-  } finally {
-    if (previous === undefined) delete process.env.FALCON_AXI_READ_ONLY;
-    else process.env.FALCON_AXI_READ_ONLY = previous;
-  }
-  assert.equal(wire.length, 0);
+test("raw write transport sink refuses read-only mode enabled after OAuth", async () => {
+  recordedResponse("PATCH /example/entities/things/v1", 200, { ok: true });
+  const result = await run(writeArgs("ops"), {
+    FALCON_AXI_READ_ONLY: "0",
+    S01_READ_ONLY_AFTER_TOKEN: "1",
+  });
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+  assert.deepEqual(
+    wire.map(({ url }) => url),
+    ["/oauth2/token"],
+  );
 });
 
-for (const [status, code] of [
+test("raw write preserves connection guidance after a dropped response", async () => {
+  dynamicResponse("PATCH /example/entities/things/v1", () => ({
+    status: 200,
+    body: {},
+    disconnect: true,
+  }));
+  const result = await run(writeArgs("ops"));
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(value(result.stdout).code, "NETWORK_UNREACHABLE");
+  assert.match(result.stdout, /Reconcile the target before retrying/);
+  assert.match(
+    result.stdout,
+    /Check network connectivity and the system trust store/,
+  );
+  assert.equal(requests().length, 1);
+});
+
+for (const [status, code, correctiveHelp] of [
   [302, "ORIGIN_NOT_ALLOWED"],
-  [500, "UPSTREAM_ERROR"],
+  [401, "AUTH_FAILED", /falcon-axi auth status/],
+  [403, "SCOPE_DENIED", /Grant the scope CrowdStrike documents for this route/],
+  [429, "RATE_LIMITED"],
+  [500, "UPSTREAM_ERROR", /Check the path, query and body/],
   [503, "UPSTREAM_UNAVAILABLE"],
 ] as const)
   test(`raw write reports HTTP ${status} once with reconcile help`, async () => {
@@ -990,7 +999,11 @@ for (const [status, code] of [
     assert.equal(value(result.stdout).code, code);
     assert.equal(value(result.stdout).upstream_status, status);
     assert.match(result.stdout, /Reconcile the target before retrying/);
-    assert.doesNotMatch(result.stdout, /Retry shortly/);
+    if (correctiveHelp) assert.match(result.stdout, correctiveHelp);
+    assert.doesNotMatch(
+      result.stdout,
+      /Retry shortly|wait for the rate limit window to reset and retry/i,
+    );
     assert.equal(requests().length, 1);
   });
 

@@ -12,7 +12,7 @@
   },
   "skill": {
     "path": "skills/falcon-axi/SKILL.md",
-    "sha256": "ec786d85fd1473c7523a889fae3d8576f7e1c7bb73eee3ee13d2b5616a551299"
+    "sha256": "8b4b67042f60ae531893fdafb375910f68cf6463a061824084daca0f59100b80"
   },
   "globalFlags": [
     "help",

@@ -36,7 +36,7 @@ Three consequences that catch people out:
   with `MalQuery:write`, canonical POST routes, validated literal patterns, and bounded results rechecked at the sink.
   N3 separately seals its guarded RTR lifecycle (§4.5); N4 admits no hunt, multidownload, or sample download.
   The `identity-policy-write` allowlist is exactly `post_policy_rules` and `delete_policy_rules`, sealed to `Identity Protection Policy Rules:write`, and `identity rule create` and `identity rule delete` send their fixed requests through the write gate (`runGatedWrite` in `src/raw.ts`).
-  The one GraphQL mutation, `identity traffic-exclusion remove`, is a fixed document in `src/transport/traffic-exclusion.ts` (never in `documents.json`) behind that same gate, tagged `identity-graphql-write` and rebuilt byte-exact at the sink.
+  The only dedicated GraphQL mutation, `identity traffic-exclusion remove`, is a fixed document in `src/transport/traffic-exclusion.ts` (never in `documents.json`) behind that same gate, tagged `identity-graphql-write` and rebuilt byte-exact at the sink.
   Admitting a further state-changing operation requires editing its closed allowlist (§3.3), which is the reviewable diff §1.6 demands.
 
 See `docs/design/v1.md` §0 (the stance), §1.5 (classes without a dedicated command), §2.2 (the two-citation rule),

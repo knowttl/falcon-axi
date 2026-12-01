@@ -13,6 +13,7 @@ export function responseFailure(
   token = false,
   member = false,
   operationId = "GetQueriesAlertsV2",
+  retryAdvice = true,
 ): never {
   const scopes = operation(operationId).scopes;
   const envelope = object(response.body) ? response.body : {};
@@ -218,16 +219,22 @@ export function responseFailure(
     );
   }
   if (response.status === 429)
-    throw new CliError("RATE_LIMITED", "Falcon rate limited this API client", [
-      "Wait for the rate limit window to reset and retry",
-      "Narrow the FQL filter or lower `--limit` to issue fewer requests",
-    ]);
+    throw new CliError(
+      "RATE_LIMITED",
+      "Falcon rate limited this API client",
+      retryAdvice
+        ? [
+            "Wait for the rate limit window to reset and retry",
+            "Narrow the FQL filter or lower `--limit` to issue fewer requests",
+          ]
+        : [],
+    );
   if ([502, 503, 504].includes(response.status))
     throw new CliError(
       "UPSTREAM_UNAVAILABLE",
       "Falcon is temporarily unavailable",
       [
-        "Retry shortly",
+        ...(retryAdvice ? ["Retry shortly"] : []),
         "Quote the trace_id when opening a CrowdStrike support case",
       ],
       details,
@@ -236,7 +243,7 @@ export function responseFailure(
     "UPSTREAM_ERROR",
     `Falcon could not answer the request for ${subject}`,
     [
-      "Retry shortly",
+      ...(retryAdvice ? ["Retry shortly"] : []),
       "Quote the trace_id when opening a CrowdStrike support case",
       ...(requestHelp ?? []),
     ],

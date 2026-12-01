@@ -245,6 +245,28 @@ test("identity rule create reports a missing scope from the upstream refusal", a
 
 const bindingA = { FALCON_AXI_CREDENTIAL_REVISION: "credential-a:1" };
 const bindingB = { FALCON_AXI_CREDENTIAL_REVISION: "credential-a:2" };
+test("identity rule create rejects confirmation after the API client changes", async () => {
+  const env = { ...(await state()), ...bindingA };
+  const invocation = args("ops", "--body-file", await bodyFile());
+  const preview = await run(invocation, env);
+  assert.equal(preview.code, 0, preview.stdout);
+  const { confirm } = value(preview.stdout).preview as { confirm: string };
+  const document = JSON.parse(await readFile(config, "utf8")) as {
+    profiles: { ops: { clientId: string } };
+  };
+  document.profiles.ops.clientId = "synthetic-different-client";
+  await writeFile(config, JSON.stringify(document));
+  const result = await run(
+    [...invocation, "--execute", "--confirm", confirm],
+    env,
+  );
+  assert.equal(result.code, 2, result.stdout);
+  assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
+  assert.match(result.stdout, /--confirm must match/);
+  assert.doesNotMatch(result.stdout, /synthetic-different-client/);
+  assert.equal(wire.length, 0);
+});
+
 async function boundConfirm(env: NodeJS.ProcessEnv): Promise<string> {
   const preview = await run(args("ops", "--body-file", await bodyFile()), env);
   assert.equal(preview.code, 0, preview.stdout);

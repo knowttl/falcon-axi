@@ -20,8 +20,10 @@ The gated confirmation binds the profile, resolved API client, origin, tenant, m
 The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
 `raw get` sends only GET requests to validated routes. It is not guaranteed free of side effects.
 A new write command needs its operation evidenced and its own review.
-Dedicated commands do not change a host, detection, policy, or identity.
-Tenant-side effects are NG-SIEM jobs, guarded RTR execution, bounded MalQuery exact/fuzzy searches (N4), ungated raw writes (N5), and ungated `identity graphql` mutations.
+Tenant-side effects include NG-SIEM jobs, guarded RTR execution, and bounded MalQuery exact/fuzzy searches (N4).
+`identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove` change tenant state through the write gate.
+`identity traffic-exclusion remove` sends the only dedicated GraphQL mutation.
+`raw write` (N5) and caller-written `identity graphql` mutations can change tenant state through the passthrough policy.
 Identity GraphQL uses a write-labelled scope for fixed read-only query documents and for `identity graphql`, which sends only a document the parser accepts as exactly one query or mutation operation.
 Raw output redacts secret values and keeps every field.
 `identity graphql` sends a caller-written query or mutation on that same endpoint.

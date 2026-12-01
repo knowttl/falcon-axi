@@ -40,6 +40,13 @@ https.request = ((
     },
     (response) => {
       if (
+        process.env.S01_READ_ONLY_AFTER_TOKEN === "1" &&
+        options.path === "/oauth2/token"
+      )
+        response.once("end", () => {
+          process.env.FALCON_AXI_READ_ONLY = "true";
+        });
+      if (
         process.env.S11_READ_ONLY_AFTER_INIT === "1" &&
         options.method === "POST" &&
         options.path === "/real-time-response/entities/sessions/v1"

@@ -231,6 +231,7 @@ export async function identity(domain: Domain): Promise<Output> {
           false,
           false,
           "api_preempt_proxy_post_graphql",
+          !mutation,
         );
       const body = mapping(response.body);
       if (
@@ -246,9 +247,13 @@ export async function identity(domain: Domain): Promise<Output> {
               ? `Falcon rejected the supplied GraphQL document for ${subject}`
               : `Falcon reported an error while answering ${subject}`,
             [
-              response.status === 400
-                ? "Check the supplied document and variables against the tenant's GraphQL schema"
-                : "Retry shortly",
+              ...(response.status === 400
+                ? [
+                    "Check the supplied document and variables against the tenant's GraphQL schema",
+                  ]
+                : mutation
+                  ? []
+                  : ["Retry shortly"]),
               "Quote the trace_id when opening a CrowdStrike support case",
             ],
           );
@@ -281,14 +286,7 @@ export async function identity(domain: Domain): Promise<Output> {
         throw new CliError(
           error.code,
           error.message,
-          [
-            reconcile,
-            ...(error.code === "SCOPE_DENIED" || error.code === "AUTH_FAILED"
-              ? error.help
-              : error.details.trace_id
-                ? ["Quote the trace_id when opening a CrowdStrike support case"]
-                : []),
-          ],
+          [reconcile, ...(error.code === "WAIT_TIMEOUT" ? [] : error.help)],
           error.details,
         );
       }

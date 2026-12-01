@@ -519,7 +519,15 @@ export async function rawRun(
   } catch (error) {
     if (!reconcileHelp) throw error;
     throw error instanceof CliError
-      ? new CliError(error.code, error.message, reconcileHelp, error.details)
+      ? new CliError(
+          error.code,
+          error.message,
+          [
+            ...reconcileHelp,
+            ...(error.code === "WAIT_TIMEOUT" ? [] : error.help),
+          ],
+          error.details,
+        )
       : new CliError(
           "UNKNOWN",
           "the raw write outcome is unknown",
@@ -535,10 +543,14 @@ export async function rawRun(
       { status: response.status },
     );
   if (response.status < 200 || response.status >= 300) {
-    const error = failure(response);
-    throw reconcileHelp
-      ? new CliError(error.code, error.message, reconcileHelp, error.details)
-      : error;
+    const error = failure(response, reconcileHelp ? [] : undefined);
+    if (!reconcileHelp) throw error;
+    throw new CliError(
+      error.code,
+      error.message,
+      [...reconcileHelp, ...error.help],
+      error.details,
+    );
   }
   process.stdout.write(render(present(response), [], true));
 }

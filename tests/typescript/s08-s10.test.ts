@@ -1184,6 +1184,7 @@ for (const [kind, query] of [
       assert.equal(output.code, "UPSTREAM_ERROR");
       assert.equal(output.trace_id, requestId);
       assert.match(result.stdout, /rejected the supplied GraphQL document/);
+      assert.match(result.stdout, /Check the supplied document and variables/);
       if (kind === "mutation")
         assert.match(result.stdout, /Reconcile the target before retrying/);
       assert.equal(scoped().length, 1);
@@ -1215,6 +1216,11 @@ for (const failure of ["partial data", "disconnected response"])
       ]);
       assert.equal(result.code, 1, result.stdout);
       assert.match(result.stdout, /Reconcile the target before retrying/);
+      if (failure === "disconnected response")
+        assert.match(
+          result.stdout,
+          /Check network connectivity and the system trust store/,
+        );
       assert.doesNotMatch(result.stdout, /Retry shortly/);
       assert.equal(scoped().length, 1);
     },
@@ -1257,29 +1263,27 @@ for (const flags of [["--limit", "5"], ["--cursor", "synthetic"], ["--all"]])
     assert.equal(wire.length, 0);
   });
 
-test("the GraphQL transport refuses a mutation under FALCON_AXI_READ_ONLY", async () => {
-  reset();
-  const previous = process.env.FALCON_AXI_READ_ONLY;
-  process.env.FALCON_AXI_READ_ONLY = "1";
-  try {
-    await assert.rejects(
-      async () =>
-        requestException(
-          graph,
-          "https://api.crowdstrike.com",
-          "synthetic-token",
-          { query: "mutation { field }", variables: {} },
-          false,
-          new AbortController().signal,
-        ),
-      { code: "READ_ONLY_VIOLATION" },
+test(
+  "the GraphQL transport refuses a mutation when read-only mode is enabled after OAuth",
+  { skip: managed },
+  async () => {
+    reset();
+    recordedResponse(graph, 200, { data: { field: "synthetic" } });
+    const result = await run(
+      ["identity", "graphql", "--query", "mutation { field }"],
+      {
+        FALCON_AXI_READ_ONLY: "0",
+        S01_READ_ONLY_AFTER_TOKEN: "1",
+      },
     );
-  } finally {
-    if (previous === undefined) delete process.env.FALCON_AXI_READ_ONLY;
-    else process.env.FALCON_AXI_READ_ONLY = previous;
-  }
-  assert.equal(wire.length, 0);
-});
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+    assert.deepEqual(
+      wire.map(({ url }) => url),
+      ["/oauth2/token"],
+    );
+  },
+);
 
 for (const [name, query] of [
   ["string mutation", 'query { field(note: "mutation { delete }") }'],
