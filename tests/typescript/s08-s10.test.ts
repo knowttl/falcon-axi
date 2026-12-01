@@ -1157,10 +1157,19 @@ test(
     assert.equal(scoped().length, 1);
     assert.equal(scoped()[0]!.method, "POST");
     assert.equal(scoped()[0]!.url, "/identity-protection/combined/graphql/v1");
-    assert.deepEqual(JSON.parse(scoped()[0]!.body), {
+    const numberLexemes: (string | undefined)[] = [];
+    const sent = JSON.parse(
+      scoped()[0]!.body,
+      (_key, entry: unknown, context?: { source?: string }) => {
+        if (typeof entry === "number") numberLexemes.push(context?.source);
+        return entry;
+      },
+    );
+    assert.deepEqual(sent, {
       query: "mutation Write($id: ID!) { field(id: $id) }",
       variables: { id: "synthetic-id", numbers: [9007199254740992, 125, 0.1] },
     });
+    assert.deepEqual(numberLexemes, ["9007199254740992", "125", "0.1"]);
     assert.deepEqual(value(result.stdout), {
       data: { field: "synthetic-field" },
     });
