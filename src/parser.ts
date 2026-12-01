@@ -12,7 +12,11 @@ export interface Invocation {
   flags: Map<string, string>;
   id: string | undefined;
   limit: number;
-  graphqlDocument?: { source: string; mutation: boolean };
+  graphqlDocument?: {
+    source: string;
+    mutation: boolean;
+    variables: Record<string, unknown>;
+  };
 }
 export function parse(argv: string[]): Invocation {
   const group = [

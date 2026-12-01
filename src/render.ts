@@ -1,6 +1,6 @@
 import { encode } from "@toon-format/toon";
 import { randomUUID } from "node:crypto";
-import { object, RawNumber } from "./core.js";
+import { normalizeJsonNumber, object, RawNumber } from "./core.js";
 
 const secrets = new Set<string>();
 const memberCids = new Set<string>();
@@ -29,24 +29,12 @@ export function redactText(value: string): string {
   return value;
 }
 function redactNumber(value: string): string {
-  const normalize = (text: string): string | undefined => {
-    const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(
-      text,
-    );
-    if (!match) return undefined;
-    const digits = (match[2]! + (match[3] ?? "")).replace(/^0+/, "");
-    if (!digits) return "0";
-    const coefficient = digits.replace(/0+$/, "");
-    const exponent =
-      BigInt(match[4] ?? "0") -
-      BigInt((match[3] ?? "").length) +
-      BigInt(digits.length - coefficient.length);
-    return `${match[1]}${coefficient}e${exponent}`;
-  };
-  const number = normalize(value);
+  const number = normalizeJsonNumber(value);
   if (
     number !== undefined &&
-    [...secrets, ...memberCids].some((secret) => normalize(secret) === number)
+    [...secrets, ...memberCids].some(
+      (secret) => normalizeJsonNumber(secret) === number,
+    )
   )
     return "[redacted]";
   return value;

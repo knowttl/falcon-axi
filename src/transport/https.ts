@@ -804,6 +804,7 @@ export function requestException(
       ...(mutation ? { mutation: true as const } : {}),
       uniqueJsonMembers:
         responseOptions?.uniqueJsonMembers === true ||
+        mutation ||
         exception === "identity-graphql-write",
       headers: {
         authorization: `Bearer ${token}`,

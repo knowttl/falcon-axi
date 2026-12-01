@@ -20,6 +20,19 @@ export function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+export function normalizeJsonNumber(text: string): string | undefined {
+  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text);
+  if (!match) return undefined;
+  const digits = (match[2]! + (match[3] ?? "")).replace(/^0+/, "");
+  if (!digits) return "0";
+  const coefficient = digits.replace(/0+$/, "");
+  const exponent =
+    BigInt(match[4] ?? "0") -
+    BigInt((match[3] ?? "").length) +
+    BigInt(digits.length - coefficient.length);
+  return `${match[1]}${coefficient}e${exponent}`;
+}
+
 export class RawNumber {
   constructor(readonly text: string) {}
 }

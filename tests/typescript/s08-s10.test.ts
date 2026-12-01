@@ -1151,7 +1151,7 @@ test(
       "--query",
       "mutation Write($id: ID!) { field(id: $id) }",
       "--variables",
-      '{"id":"synthetic-id"}',
+      '{"id":"synthetic-id","numbers":[9007199254740992,1.250e2,0.1]}',
     ]);
     assert.equal(result.code, 0, result.stdout);
     assert.equal(scoped().length, 1);
@@ -1159,7 +1159,7 @@ test(
     assert.equal(scoped()[0]!.url, "/identity-protection/combined/graphql/v1");
     assert.deepEqual(JSON.parse(scoped()[0]!.body), {
       query: "mutation Write($id: ID!) { field(id: $id) }",
-      variables: { id: "synthetic-id" },
+      variables: { id: "synthetic-id", numbers: [9007199254740992, 125, 0.1] },
     });
     assert.deepEqual(value(result.stdout), {
       data: { field: "synthetic-field" },
@@ -1167,33 +1167,64 @@ test(
   },
 );
 
-for (const [kind, query] of [
-  ["query", readQuery],
-  ["mutation", "mutation { field }"],
-] as const)
+for (const number of [
+  "9007199254740993",
+  "1e400",
+  "1e-400",
+  "0.10000000000000001",
+  "-0",
+])
   test(
-    `identity graphql explains HTTP 400 for a caller ${kind}`,
-    { skip: managed && kind === "mutation" },
+    `identity graphql rejects mutation variable number ${number} before OAuth`,
+    { skip: managed },
     async () => {
       reset();
-      recordedResponse(graph, 400, {
-        meta: { trace_id: requestId },
-        errors: [{ message: "synthetic" }],
-      });
-      const result = await run(["identity", "graphql", "--query", query]);
-      assert.equal(result.code, 1, result.stdout);
-      const output = value(result.stdout);
-      assert.equal(output.code, "UPSTREAM_ERROR");
-      assert.equal(output.trace_id, requestId);
-      assert.match(result.stdout, /rejected the supplied GraphQL document/);
-      assert.match(result.stdout, /Check the supplied document and variables/);
-      if (kind === "mutation")
-        assert.match(result.stdout, /Reconcile the target before retrying/);
-      assert.equal(scoped().length, 1);
+      const result = await run([
+        "identity",
+        "graphql",
+        "--query",
+        "mutation { field }",
+        "--variables",
+        `{"values":[{"value":${number}}]}`,
+      ]);
+      assert.equal(result.code, 2, result.stdout);
+      assert.equal(value(result.stdout).code, "VALIDATION_ERROR");
+      assert.match(result.stdout, /number that would change when sent/);
+      assert.equal(wire.length, 0);
     },
   );
 
-for (const failure of ["partial data", "disconnected response"])
+test(
+  "identity graphql explains HTTP 400 for a caller mutation",
+  { skip: managed },
+  async () => {
+    reset();
+    recordedResponse(graph, 400, {
+      meta: { trace_id: requestId },
+      errors: [{ message: "synthetic" }],
+    });
+    const result = await run([
+      "identity",
+      "graphql",
+      "--query",
+      "mutation { field }",
+    ]);
+    assert.equal(result.code, 1, result.stdout);
+    const output = value(result.stdout);
+    assert.equal(output.code, "UPSTREAM_ERROR");
+    assert.equal(output.trace_id, requestId);
+    assert.match(result.stdout, /rejected the supplied GraphQL document/);
+    assert.match(result.stdout, /Check the supplied document and variables/);
+    assert.match(result.stdout, /Reconcile the target before retrying/);
+    assert.equal(scoped().length, 1);
+  },
+);
+
+for (const failure of [
+  "partial data",
+  "duplicate members",
+  "disconnected response",
+])
   test(
     `identity graphql mutation reconciles after ${failure}`,
     { skip: managed },
@@ -1204,6 +1235,12 @@ for (const failure of ["partial data", "disconnected response"])
           data: { field: "synthetic" },
           errors: [{ message: "synthetic" }],
         });
+      else if (failure === "duplicate members")
+        recordedResponse(
+          graph,
+          200,
+          Buffer.from('{"data":{"field":"first","field":"second"}}'),
+        );
       else
         dynamicResponse(graph, () => ({
           status: 200,
@@ -1218,6 +1255,10 @@ for (const failure of ["partial data", "disconnected response"])
       ]);
       assert.equal(result.code, 1, result.stdout);
       assert.match(result.stdout, /Reconcile the target before retrying/);
+      if (failure === "duplicate members") {
+        assert.equal(value(result.stdout).code, "UPSTREAM_ERROR");
+        assert.equal(value(result.stdout).data, undefined);
+      }
       if (failure === "disconnected response")
         assert.match(
           result.stdout,

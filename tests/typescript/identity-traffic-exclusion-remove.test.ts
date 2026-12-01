@@ -591,6 +591,25 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       });
     });
 
+    test("S13 identity graphql rejects a duplicate acknowledgement for a caller-written removal", async () => {
+      dynamicResponse(
+        "api_preempt_proxy_post_graphql",
+        () => duplicateAcknowledgement,
+      );
+      const result = await run([
+        "identity",
+        "graphql",
+        "--query",
+        callerMutation,
+      ]);
+      assert.equal(result.code, 1, result.stdout);
+      const output = value(result.stdout);
+      assert.equal(output.code, "UPSTREAM_ERROR");
+      assert.equal(output.data, undefined);
+      assert.match(result.stdout, /Reconcile the target before retrying/);
+      assert.equal(requests().length, 1);
+    });
+
     test("S13 identity graphql refuses the traffic inspection exclusion mutation under FALCON_AXI_READ_ONLY", async () => {
       const result = await run(
         ["identity", "graphql", "--query", callerMutation],

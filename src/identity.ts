@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { CliError, object } from "./core.js";
+import { CliError, normalizeJsonNumber, object } from "./core.js";
 import { pythonJson } from "./cursor.js";
 import { Domain, text } from "./domain.js";
 import type { Output, RecordValue } from "./domain.js";
@@ -90,16 +90,40 @@ export function loadGraphqlQuery(value: string | undefined): string {
 }
 export function loadGraphqlVariables(
   value: string | undefined,
+  mutation: boolean,
 ): Record<string, unknown> {
   if (value === undefined) return {};
   let parsed: unknown;
+  let changedNumber = false;
   try {
-    parsed = JSON.parse(value);
+    parsed = JSON.parse(
+      value,
+      mutation
+        ? (_key: string, entry: unknown, context?: { source?: string }) => {
+            if (
+              typeof entry === "number" &&
+              (!context?.source ||
+                !Number.isFinite(entry) ||
+                Object.is(entry, -0) ||
+                normalizeJsonNumber(context.source) !==
+                  normalizeJsonNumber(JSON.stringify(entry)))
+            )
+              changedNumber = true;
+            return entry;
+          }
+        : undefined,
+    );
   } catch {
     throw new CliError("VALIDATION_ERROR", "--variables must be a JSON object");
   }
   if (!object(parsed))
     throw new CliError("VALIDATION_ERROR", "--variables must be a JSON object");
+  if (changedNumber)
+    throw new CliError(
+      "VALIDATION_ERROR",
+      "--variables contains a number that would change when sent",
+      ["Use `falcon-axi raw write --body-file` to send exact JSON numbers"],
+    );
   return parsed;
 }
 const pageError = (
@@ -128,9 +152,9 @@ export function validateIdentity(invocation: Invocation): void {
   const { command, flags, id } = invocation;
   if (command.name === "identity graphql") {
     const parsed = parseGraphqlDocument(loadGraphqlQuery(flags.get("--query")));
-    invocation.graphqlDocument = parsed;
     const { source, mutation } = parsed;
-    loadGraphqlVariables(flags.get("--variables"));
+    const variables = loadGraphqlVariables(flags.get("--variables"), mutation);
+    invocation.graphqlDocument = { ...parsed, variables };
     const paging =
       flags.has("--limit") || flags.has("--cursor") || flags.has("--all");
     if (mutation && paging)
@@ -193,8 +217,11 @@ const summary = (node: RecordValue): RecordValue => ({
 export async function identity(domain: Domain): Promise<Output> {
   const { command, flags, id, limit } = domain.invocation;
   if (command.name === "identity graphql") {
-    const { source: query, mutation } = domain.invocation.graphqlDocument!;
-    const variables = loadGraphqlVariables(flags.get("--variables"));
+    const {
+      source: query,
+      mutation,
+      variables,
+    } = domain.invocation.graphqlDocument!;
     const sendDocument = async (
       sent: Record<string, unknown>,
     ): Promise<RecordValue> => {
@@ -224,7 +251,8 @@ export async function identity(domain: Domain): Promise<Output> {
           ],
           { required_scopes: scopes },
         );
-      if (response.status !== 200 && response.status !== 400)
+      const rejectedMutation = mutation && response.status === 400;
+      if (response.status !== 200 && !rejectedMutation)
         responseFailure(
           response,
           subject,
@@ -235,7 +263,7 @@ export async function identity(domain: Domain): Promise<Output> {
         );
       const body = mapping(response.body);
       if (
-        response.status === 400 ||
+        rejectedMutation ||
         (Object.hasOwn(body, "errors") &&
           (!Array.isArray(body.errors) || body.errors.length > 0)) ||
         !object(body.data)
@@ -243,11 +271,11 @@ export async function identity(domain: Domain): Promise<Output> {
         try {
           malformed(
             response,
-            response.status === 400
+            rejectedMutation
               ? `Falcon rejected the supplied GraphQL document for ${subject}`
               : `Falcon reported an error while answering ${subject}`,
             [
-              ...(response.status === 400
+              ...(rejectedMutation
                 ? [
                     "Check the supplied document and variables against the tenant's GraphQL schema",
                   ]

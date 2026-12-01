@@ -702,8 +702,8 @@
   },
   {
     "name": "help-identity-graphql",
-    "definitionSha256": "7a082d4e48b403a692e2146e412693fe918e54c13fc6ccc491afde707a038972",
-    "expectedSha256": "e8b5bed41b04aae3a5654bef4f3dbe420bd3208f1349b3633ab5d9a9f68cdf51"
+    "definitionSha256": "e92e76eeef90a5bd670b52a205b649248e86c21e81e8d5bac436ce57df38252d",
+    "expectedSha256": "3d59d3c3b6336b4522d9cb2c11f3742077b84de7139c76bfa43589c3a895354f"
   },
   {
     "name": "help-identity-list",
