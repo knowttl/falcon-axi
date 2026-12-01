@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decode } from "@toon-format/toon";
 import {
   run,
   reset,
   recordedResponse,
   dynamicResponse,
-  wire,
+  value,
+  scoped,
 } from "./harness.js";
-
-const value = (stdout: string): Record<string, unknown> =>
-  decode(stdout) as Record<string, unknown>;
-const scoped = (): typeof wire =>
-  wire.filter((request) => request.url !== "/oauth2/token");
 
 test("S08 repository recovery survives wait expiry and polling error", async () => {
   reset();

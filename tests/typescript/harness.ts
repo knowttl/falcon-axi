@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
+import { decode } from "@toon-format/toon";
 import { operation } from "../../src/transport/operations.js";
 import { spawnSync } from "node:child_process";
 import { installPacked } from "./install-packed.js";
@@ -39,6 +40,10 @@ export const wire: {
   epoch: number;
   authorization: string;
 }[] = [];
+export const value = (stdout: string): Record<string, unknown> =>
+  decode(stdout) as Record<string, unknown>;
+export const scoped = (): typeof wire =>
+  wire.filter((request) => request.url !== "/oauth2/token");
 export const fake: {
   tokenAttempt: number;
   respondToken: (request: IncomingMessage, response: ServerResponse) => void;
@@ -340,8 +345,6 @@ export async function run(
         headers: hosted.headers,
       })
     ).json()) as { revision: number };
-    // Credential replacement performs its own real health read in this fixture.
-    // Faults and wire assertions below describe only the requested invocation.
     const tokenResponse = fake.respondToken;
     const requestedVariant = fake.queryVariant;
     fake.respondToken = (_request, response) =>
@@ -433,7 +436,6 @@ export async function run(
       FALCON_AXI_CONFIG: config,
       FALCON_AXI_PROFILE: "artium",
       ARTIUM_SECRET_0: "synthetic-s01-secret",
-      // A selected file profile must ignore competing server identity.
       FALCON_AXI_CLIENT_ID: "synthetic-wrong-server-id",
       FALCON_AXI_CLIENT_SECRET: "synthetic-wrong-server-secret",
       S01_DELIVERY_PORT: String(port),

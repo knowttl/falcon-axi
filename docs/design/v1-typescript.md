@@ -54,7 +54,8 @@ When a file has no matching tests, Node can run cleanup before awaiting root set
 Files with wall-clock assertions run in isolation.
 For cumulative slices and hosted S13, the runner executes these files one at a time after the concurrent run and appends their TAP to the slice TAP that coverage reads.
 The files share the synthetic Falcon server, the installed package and the run helpers through `tests/typescript/harness.ts`, which registers no tests, so no test file imports another.
-The slice runner refuses to start when a carried file imports another test file, when the harness imports anything from `node:test` beyond `before` and `after`, or when a concurrently run file reads elapsed or wall-clock time (`.elapsed`, `performance.now`, wire time or epoch).
+The slice runner scans compiled source for test-file imports, harness imports from `node:test` beyond `before` and `after`, and clock reads in concurrent files (`.elapsed`, `performance.now`, `.time`, and `.epoch`).
+It refuses to start when one of those checks matches.
 Timestamps used to build fixture inputs are allowed.
 Each file process writes its package evidence under a process-unique name and renames it into place, so concurrent files never interleave writes to one evidence file.
 The slice runner accepts skipped tests separately from passes and failures; it fails on a nonzero test process status, any failure, an empty test count, or a mismatch between the test count and the sum of passes and skips.

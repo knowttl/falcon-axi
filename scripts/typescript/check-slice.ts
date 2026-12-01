@@ -139,10 +139,10 @@ const harness = fileURLToPath(
 );
 function checkTestFile(file: string, concurrent: boolean): void {
   const source = readFileSync(file, "utf8");
-  const problem = /["']\.{1,2}\/[^"']+\.test\.js["']/.test(source)
+  const problem = /["'`]\.{1,2}\/[^"'`]+\.test\.js["'`]/.test(source)
     ? "imports another test file"
     : file === harness &&
-        (source.match(/["']node:test["']/g)?.length !== 1 ||
+        (source.match(/["'`]node:test["'`]/g)?.length !== 1 ||
           !source.includes('import { before, after } from "node:test";'))
       ? "registers tests from the shared harness"
       : concurrent &&
@@ -259,7 +259,7 @@ function recordTap(
   process.exitCode = result.status || 1;
   return false;
 }
-for (const { path, tests, timed, serialPrimary, netns } of deliveries) {
+for (const { path, tests, timed, netns } of deliveries) {
   const denied = path === "native";
   let primitives = "";
   if (denied && rtr) {
@@ -322,7 +322,7 @@ for (const { path, tests, timed, serialPrimary, netns } of deliveries) {
         },
       },
     );
-  const result = nodeTest(tests, serialPrimary);
+  const result = nodeTest(tests, false);
   if (!recordTap(path, result, false)) break;
   if (timed.length) {
     const timing = nodeTest(timed, true);

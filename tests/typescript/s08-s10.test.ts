@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "node:path";
-import { decode } from "@toon-format/toon";
 import { parse as parseGraphql, visit, Kind } from "graphql";
 import {
   prepareScenario,
@@ -15,6 +14,8 @@ import {
   dynamicResponse,
   managedAudit,
   wire,
+  value,
+  scoped,
 } from "./harness.js";
 import type { Scenario } from "./harness.js";
 import s08 from "../fixtures/migration/S08/contracts.json" with { type: "json" };
@@ -31,8 +32,6 @@ const managed = process.env.S01_ACTIVE_PATH === "artium";
 const requestId = "00000000-0000-4000-8000-000000000001";
 const aid = "a".repeat(32);
 const graph = "api_preempt_proxy_post_graphql";
-const value = (stdout: string): Record<string, unknown> =>
-  decode(stdout) as Record<string, unknown>;
 const scenario = (name: string): Scenario =>
   JSON.parse(
     readFileSync(resolve("tests/golden/scenarios", `${name}.json`), "utf8"),
@@ -49,8 +48,6 @@ const creation = (args: string[]): string =>
       ? "PostMalQueryFuzzySearchV1"
       : "PostMalQueryExactSearchV1"
     : "StartSearchV1";
-const scoped = (): typeof wire =>
-  wire.filter((request) => request.url !== "/oauth2/token");
 
 for (const id of [
   "abc",
