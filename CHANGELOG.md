@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/knowttl/falcon-axi/compare/npm-v1.3.0...npm-v1.4.0) (2026-12-01)
+
+
+### Features
+
+* enable ungated raw writes and GraphQL mutations ([#203](https://github.com/knowttl/falcon-axi/issues/203)) ([cedffd6](https://github.com/knowttl/falcon-axi/commit/cedffd65d9f5cd6ffec257810400121b8312686a))
+
 ## [1.3.0](https://github.com/knowttl/falcon-axi/compare/npm-v1.2.1...npm-v1.3.0) (2026-11-30)
 
 
