@@ -326,8 +326,8 @@ for (const { path, tests, timed, netns } of deliveries) {
   if (!recordTap(path, result, false)) break;
   if (timed.length) {
     const timing = nodeTest(timed, true);
-    if (!recordTap(`${path}-timing`, timing, false)) break;
     appendFileSync(join(evidence, `${path}.tap`), timing.stdout ?? "");
+    if (!recordTap(`${path}-timing`, timing, false)) break;
   }
   if (netns) {
     const tier = runNodeInNetns(
