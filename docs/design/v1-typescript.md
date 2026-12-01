@@ -48,20 +48,32 @@ Run `corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-m
 The pipeline wraps both in `scripts/isolated-home.mjs`, which gives each run an empty throwaway home directory and removes `FALCON_AXI_*` variables.
 The pipeline Test command formats eligible changed files before running `verify` and records failures from either stage in the validation digest.
 See `test.instructions` in [`.no-mistakes.yaml`](../../.no-mistakes.yaml) for the failure digest and how to use it.
-The verification command runs the cumulative S13 native gate, including the S10 carrier, S11 lifecycle, compiled filesystem primitives, S12 installation and hook checks, generated freshness, all 351 goldens, and reconciliation of all 210 retained safety groups.
+The verification command runs the cumulative S13 native gate, including the S10 suite, S11 lifecycle, compiled filesystem primitives, S12 installation and hook checks, generated freshness, all 351 goldens, and reconciliation of all 210 retained safety groups.
+The slice runner selects an explicit list of test files for each delivery path based on which files contribute tests under that path's filters, then runs eligible files concurrently in separate Node test processes.
+When a file has no matching tests, Node can run cleanup without running setup, leaving the process hanging.
+The cumulative S01-S10 slices run their selected timing files one at a time after the concurrent tests pass.
+Hosted S13 runs `s13-artium.test.ts` in its serial timing phase.
+Hosted S11 runs a single test file, and the native network namespace tier runs separately.
+The runner saves timing TAP separately and appends it to the delivery path's TAP, including when a timing test fails.
+Coverage reconciliation reads the combined TAP.
+Each test process using `tests/typescript/harness.ts` sets up its own synthetic Falcon server and installed package through a shared module that registers only `before` and `after` hooks.
+Before launching tests, the slice runner checks the compiled harness and selected test files for test-file imports and enforces the harness's `node:test` hook imports.
+It also rejects clock reads such as `performance.now()` and reads of `elapsed`, `time`, and `epoch` in files selected for concurrent execution.
+Timestamps used to build fixture inputs are allowed.
+Each harness process stages the package tarball and inputs JSON under process-specific names and renames each file into place independently.
 The slice runner accepts skipped tests separately from passes and failures; it fails on a nonzero test process status, any failure, an empty test count, or a mismatch between the test count and the sum of passes and skips.
 On non-Windows hosts, the PowerShell metadata checks skip when `powershell.exe` is unavailable.
 It also runs a standalone package-contract check after building: the packed allowlist must contain the bin, admission metadata, parser, credential schema, README, license and native prebuilds, without tests, source maps, local paths or recognizable secret material.
 The check unpacks the tarball outside the checkout, copies its declared dependencies and their dependency closure from the checkout's pnpm installation, probes the installed bin with `--help` and `--version`, and imports the admission metadata and CLI entry point under the inherited kernel IP socket deny.
 Run `node .typescript-build/scripts/typescript/package-contract.js` after `corepack pnpm run build` for a focused check; it needs no hosted fixture and requires Linux seccomp support and `/usr/bin/gcc` to compile the socket-denial launcher.
-The S06/S07 carrier repeats the S01-S05 native checks and adds enrichment/configuration golden parity, selector-specific scope and malformed-response refusals, continuation replay, ordered batch hydration, and redaction before detail previews.
+The S06/S07 slices repeat the S01-S05 native checks and add enrichment/configuration golden parity, selector-specific scope and malformed-response refusals, continuation replay, ordered batch hydration, and redaction before detail previews.
 Native S06/S07 retained scenarios compare exact output bytes and exit codes, including signed cursors and suggestions.
 S06 restores the original detection-process sandbox suggestions, and S07 restores Identity rule navigation in the existing discovery scenarios.
 Managed comparisons retain data and exits while the host owns command prefixes and connection-specific cursor encodings.
 The frozen slice contracts in `tests/fixtures/migration/S02/contracts.json` through `S11/contracts.json` retain the owned operation, case, command and golden scenario identities.
 `tests/migration/coverage-s06-s07.json` retains source identities and parameter selections for the additional safety groups.
 `tests/migration/coverage-s08-s10.json` adds search, GraphQL and MalQuery ownership with executable replacement bindings.
-The S08-S10 carrier repeats the earlier suites and adds retained output comparisons, CQL vectors from the Python origin, non-replay response/failure matrices, bounded waits, shell continuation and authority-boundary refusals.
+The S08-S10 slices repeat the earlier suites and add retained output comparisons, CQL vectors from the Python origin, non-replay response/failure matrices, bounded waits, shell continuation and authority-boundary refusals.
 The GraphQL parser is the runtime dependency `graphql` 16.13.1.
 It verifies the fixed documents' operation, root and variable contracts and decides which `identity graphql` documents may be sent.
 The response-diagnostic replacements exercise bounded shapes at the candidate's validation boundary; Python validator-library issue annotations have no runtime producer in the hand-validated candidate.
@@ -92,7 +104,7 @@ The separate compiled primitive gate also requires `cc` to build its test-only n
 The optional hosted path requires a separately built frozen local Artium fixture containing the candidate's host delta.
 Set `S01_ARTIUM_ROOT` to that fixture and run `corepack pnpm run check:slice --slice S13 --paths native,artium --offline`.
 Missing fixtures and unknown or empty selections fail.
-For every slice, the runner launches the Artium test process without an inherited seccomp filter or a network namespace.
+For every slice, the runner launches Artium test processes without an inherited seccomp filter or a network namespace.
 The host delta launches the candidate with its Node runtime rather than either Python launch condition, retaining Node heap limits and the existing termination grace.
 The real client, server, public credential API, private profile writer and runner execute the same installed artifact.
 The configured no-mistakes test deliberately requires only the native offline path.

@@ -19,7 +19,7 @@ import {
   wire,
   recordedResponse as recordResponse,
   dynamicResponse,
-} from "./s01.test.js";
+} from "./harness.js";
 import { inspectRtrGrant } from "../../src/rtr.js";
 import { requestRtr } from "../../src/transport/https.js";
 

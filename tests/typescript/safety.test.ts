@@ -15,7 +15,7 @@ import {
   wire,
   prepareScenario,
   directory,
-} from "./s01.test.js";
+} from "./harness.js";
 
 interface Document {
   [key: string]: unknown;

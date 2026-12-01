@@ -3,8 +3,15 @@ import type { SpawnSyncReturns } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { join } from "node:path";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
+import ts from "typescript";
 import { rtrCoverage } from "./rtr-coverage.js";
 import { finalCoverage } from "./final-coverage.js";
 import { runNodeInNetns } from "./netns.js";
@@ -73,6 +80,153 @@ function reportFailure(
   console.error(`${slice}: ${check} failed (${detail})`);
 }
 
+const installation = complete || slice === "S12";
+const netnsTier = !rtr && !installation;
+const carriers = [
+  ["S01", "s01"],
+  ["S01", "s01-timing"],
+  ["S02", "golden"],
+  ["S02", "safety"],
+  ["S02", "s02-s03"],
+  ["S04", "s04-s05"],
+  ["S06", "s06-s07"],
+  ["S08", "s08-s10"],
+  ["S08", "s08-s10-timing"],
+] as const;
+const testFile = (name: string): string =>
+  fileURLToPath(
+    new URL(`../../tests/typescript/${name}.test.js`, import.meta.url),
+  );
+const deliveries = paths!.split(",").map((path) => {
+  const native = path === "native";
+  const serialPrimary = rtr && !native;
+  const suite = complete
+    ? [
+        "s13",
+        "s12",
+        ...(native
+          ? [
+              "raw",
+              "identity-rule-create",
+              "identity-rule-delete",
+              "identity-traffic-exclusion-remove",
+            ]
+          : []),
+        "final-coverage",
+        "install-packed",
+      ]
+    : installation
+      ? ["s12"]
+      : rtr
+        ? [native ? "s11" : "s11-artium"]
+        : carriers
+            .filter(
+              ([from, name]) => from <= slice && (native || name !== "golden"),
+            )
+            .map(([, name]) => name);
+  return {
+    path,
+    serialPrimary,
+    tests: suite.filter((name) => !name.endsWith("-timing")).map(testFile),
+    timed: [
+      ...suite.filter((name) => name.endsWith("-timing")).map(testFile),
+      ...(complete && !native ? [testFile("s13-artium")] : []),
+    ],
+    netns: netnsTier && native ? testFile("netns") : undefined,
+  };
+});
+const harness = fileURLToPath(
+  new URL("../../tests/typescript/harness.js", import.meta.url),
+);
+function moduleSpecifier(node: ts.Node): ts.Node | undefined {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+    return node.moduleSpecifier;
+  if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+  )
+    return node.arguments[0];
+  return undefined;
+}
+
+function isHarnessHookImport(node: ts.Node): boolean {
+  if (!ts.isImportDeclaration(node)) return false;
+  const clause = node.importClause;
+  const bindings = clause?.namedBindings;
+  if (!bindings || clause?.name || !ts.isNamedImports(bindings)) return false;
+  const hooks = new Set(
+    bindings.elements.map(
+      ({ name, propertyName }) => (propertyName ?? name).text,
+    ),
+  );
+  return (
+    bindings.elements.length === 2 && hooks.has("before") && hooks.has("after")
+  );
+}
+
+function readsClock(node: ts.Node): boolean {
+  const access =
+    ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
+  const key = ts.isPropertyAccessExpression(node)
+    ? node.name
+    : ts.isElementAccessExpression(node)
+      ? node.argumentExpression
+      : ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)
+        ? (node.propertyName ?? node.name)
+        : undefined;
+  if (!key || (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)))
+    return false;
+  if (ts.isElementAccessExpression(node) && ts.isIdentifier(key)) return false;
+  return (
+    key.text === "elapsed" ||
+    key.text === "time" ||
+    key.text === "epoch" ||
+    (key.text === "now" &&
+      access &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "performance")
+  );
+}
+
+function checkTestFile(file: string, concurrent: boolean): void {
+  const text = readFileSync(file, "utf8");
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const timingProblem = "reads wall-clock time outside a serial -timing file";
+  let hookImport = false;
+  const inspect = (node: ts.Node): string | undefined => {
+    const specifier = moduleSpecifier(node);
+    if (specifier && ts.isStringLiteralLike(specifier)) {
+      if (/(^|\/)[^/]+\.test\.js([?#].*)?$/.test(specifier.text))
+        return "imports another test file";
+      if (file === harness && specifier.text === "node:test") {
+        if (hookImport || !isHarnessHookImport(node))
+          return "registers tests from the shared harness";
+        hookImport = true;
+      }
+    }
+    if (concurrent && readsClock(node)) return timingProblem;
+    return ts.forEachChild(node, inspect);
+  };
+  const problem =
+    inspect(source) ??
+    (file === harness && !hookImport
+      ? "registers tests from the shared harness"
+      : concurrent &&
+          /\.elapsed\b|performance\.now\(|\.time\b|\.epoch\b/.test(text)
+        ? timingProblem
+        : undefined);
+  if (problem) {
+    console.error(`${slice}: ${file} ${problem}`);
+    process.exit(1);
+  }
+}
+checkTestFile(harness, false);
+for (const { tests, timed, serialPrimary, netns } of deliveries) {
+  for (const file of tests) checkTestFile(file, !serialPrimary);
+  for (const file of timed) checkTestFile(file, false);
+  if (netns) checkTestFile(netns, false);
+}
 if (complete) {
   for (const [script, ...arguments_] of [
     ["generate.js", "--check"],
@@ -111,16 +265,6 @@ if (complete) {
     }
   }
 }
-const installation = complete || slice === "S12";
-const netnsTier = !rtr && !installation;
-const tests = [
-  fileURLToPath(
-    new URL(
-      `../../tests/typescript/${complete ? "s13" : installation ? "s12" : rtr ? "s11" : ["S08", "S09", "S10"].includes(slice) ? "s08-s10" : slice === "S01" ? "s01" : ["S06", "S07"].includes(slice) ? "s06-s07" : ["S04", "S05"].includes(slice) ? "s04-s05" : "s02-s03"}.test.js`,
-      import.meta.url,
-    ),
-  ),
-];
 const deny = join(evidence, "network-deny");
 const compile = spawnSync(
   "/usr/bin/gcc",
@@ -182,7 +326,7 @@ function recordTap(
   process.exitCode = result.status || 1;
   return false;
 }
-for (const path of paths!.split(",")) {
+for (const { path, tests, timed, netns } of deliveries) {
   const denied = path === "native";
   let primitives = "";
   if (denied && rtr) {
@@ -210,68 +354,51 @@ for (const path of paths!.split(",")) {
       break;
     }
   }
-  const result = spawnSync(
-    denied ? deny : process.execPath,
-    [
-      ...(denied ? [process.execPath] : []),
-      "--test",
-      "--test-reporter=tap",
-      ...(rtr ? ["--test-name-pattern=S11"] : []),
-      ...(installation
-        ? [
-            complete && path === "native"
-              ? "--test-name-pattern=S1[23]|^raw |^identity rule (create|delete) |^scopes distinguishes raw routes"
-              : complete
-                ? "--test-name-pattern=S1[23]"
-                : "--test-name-pattern=S12",
-          ]
-        : []),
-      ...(rtr && path === "artium"
-        ? [
-            fileURLToPath(
-              new URL(
-                "../../tests/typescript/s11-artium.test.js",
-                import.meta.url,
-              ),
-            ),
-          ]
-        : [
-            ...tests,
-            ...(complete && path === "artium"
-              ? [
-                  fileURLToPath(
-                    new URL(
-                      "../../tests/typescript/s13-artium.test.js",
-                      import.meta.url,
-                    ),
-                  ),
-                ]
-              : []),
-          ]),
-    ],
-    {
-      cwd: resolve("."),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        S01_ACTIVE_PATH: path,
-        S01_EVIDENCE_DIR: evidence,
-        S11_SOCKET_DELIVERY: "1",
-        S11_DENY_LAUNCHER: deny,
-      },
-    },
-  );
-  if (!recordTap(path, result, false)) break;
-  if (netnsTier && path === "native") {
-    const tier = runNodeInNetns(
+  const nodeTest = (
+    files: string[],
+    serial: boolean,
+  ): SpawnSyncReturns<string> =>
+    spawnSync(
+      denied ? deny : process.execPath,
       [
+        ...(denied ? [process.execPath] : []),
         "--test",
         "--test-reporter=tap",
-        "--test-name-pattern=^netns ",
-        fileURLToPath(
-          new URL("../../tests/typescript/netns.test.js", import.meta.url),
-        ),
+        ...(serial ? ["--test-concurrency=1"] : []),
+        ...(rtr ? ["--test-name-pattern=S11"] : []),
+        ...(installation
+          ? [
+              complete && path === "native"
+                ? "--test-name-pattern=S1[23]|^raw |^identity rule (create|delete) |^scopes distinguishes raw routes"
+                : complete
+                  ? "--test-name-pattern=S1[23]"
+                  : "--test-name-pattern=S12",
+            ]
+          : []),
+        ...files,
       ],
+      {
+        cwd: resolve("."),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          S01_ACTIVE_PATH: path,
+          S01_EVIDENCE_DIR: evidence,
+          S11_SOCKET_DELIVERY: "1",
+          S11_DENY_LAUNCHER: deny,
+        },
+      },
+    );
+  const result = nodeTest(tests, false);
+  if (!recordTap(path, result, false)) break;
+  if (timed.length) {
+    const timing = nodeTest(timed, true);
+    appendFileSync(join(evidence, `${path}.tap`), timing.stdout ?? "");
+    if (!recordTap(`${path}-timing`, timing, false)) break;
+  }
+  if (netns) {
+    const tier = runNodeInNetns(
+      ["--test", "--test-reporter=tap", "--test-name-pattern=^netns ", netns],
       { S01_ACTIVE_PATH: path },
     );
     if ("unavailable" in tier) {

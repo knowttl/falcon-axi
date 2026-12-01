@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { decode } from "@toon-format/toon";
 import { parseTOML, getStaticTOMLValue } from "toml-eslint-parser";
-import { directory, executable, run } from "./s01.test.js";
+import { directory, executable, run } from "./harness.js";
 
 const paths = [
   ".claude/settings.json",

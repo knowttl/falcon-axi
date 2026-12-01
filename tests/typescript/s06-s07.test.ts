@@ -10,13 +10,12 @@ import {
   reset,
   recordedResponse,
   wire,
-} from "./s01.test.js";
-import type { Scenario } from "./s01.test.js";
+} from "./harness.js";
+import type { Scenario } from "./harness.js";
 import s06 from "../fixtures/migration/S06/contracts.json" with { type: "json" };
 import s07 from "../fixtures/migration/S07/contracts.json" with { type: "json" };
 import { operation } from "../../src/transport/operations.js";
-import { dynamicResponse } from "./s01.test.js";
-import "./s04-s05.test.js";
+import { dynamicResponse } from "./harness.js";
 import { Cursor } from "../../src/cursor.js";
 import { CliError } from "../../src/core.js";
 import { malformed } from "../../src/response.js";

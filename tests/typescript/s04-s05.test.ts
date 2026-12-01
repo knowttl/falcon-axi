@@ -1,4 +1,3 @@
-import "./s02-s03.test.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
@@ -11,8 +10,8 @@ import {
   recordedResponse,
   dynamicResponse,
   wire,
-} from "./s01.test.js";
-import type { Scenario } from "./s01.test.js";
+} from "./harness.js";
+import type { Scenario } from "./harness.js";
 import s04 from "../fixtures/migration/S04/contracts.json" with { type: "json" };
 import s05 from "../fixtures/migration/S05/contracts.json" with { type: "json" };
 import { operation } from "../../src/transport/operations.js";

@@ -16,7 +16,7 @@ import {
   reset,
   run,
   wire,
-} from "./s01.test.js";
+} from "./harness.js";
 
 test("netns outbound connections cannot leave the loopback-only namespace, including env-stripped children", async () => {
   assert.deepEqual(await outboundErrors(), ["ENETUNREACH", "ENETUNREACH"]);
