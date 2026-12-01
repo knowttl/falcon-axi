@@ -49,10 +49,13 @@ The pipeline wraps both in `scripts/isolated-home.mjs`, which gives each run an 
 The pipeline Test command formats eligible changed files before running `verify` and records failures from either stage in the validation digest.
 See `test.instructions` in [`.no-mistakes.yaml`](../../.no-mistakes.yaml) for the failure digest and how to use it.
 The verification command runs the cumulative S13 native gate, including the S10 carrier, S11 lifecycle, compiled filesystem primitives, S12 installation and hook checks, generated freshness, all 351 goldens, and reconciliation of all 210 retained safety groups.
-The slice runner names every test file a slice carries, and one `node --test` run executes those files concurrently, each in its own process.
-Tests that assert wall-clock bounds live in `-timing` files, which a second `node --test` run executes one at a time after the concurrent run, so their bounds never compete with the suite's own processes; that run's TAP is appended to the slice TAP that coverage reads.
+Each delivery path carries only files that contribute tests under its name filter, and concurrent files run in separate `node --test` processes.
+When a file has no matching tests, Node can run cleanup before awaiting root setup, leaving the process hanging.
+Files with wall-clock assertions run in isolation.
+For cumulative slices and hosted S13, the runner executes these files one at a time after the concurrent run and appends their TAP to the slice TAP that coverage reads.
 The files share the synthetic Falcon server, the installed package and the run helpers through `tests/typescript/harness.ts`, which registers no tests, so no test file imports another.
-The slice runner refuses to start when a carried file imports another test file, when the harness imports anything from `node:test` beyond `before` and `after`, or when a concurrently run file reads elapsed or wall-clock time.
+The slice runner refuses to start when a carried file imports another test file, when the harness imports anything from `node:test` beyond `before` and `after`, or when a concurrently run file reads elapsed or wall-clock time (`.elapsed`, `performance.now`, wire time or epoch).
+Timestamps used to build fixture inputs are allowed.
 Each file process writes its package evidence under a process-unique name and renames it into place, so concurrent files never interleave writes to one evidence file.
 The slice runner accepts skipped tests separately from passes and failures; it fails on a nonzero test process status, any failure, an empty test count, or a mismatch between the test count and the sum of passes and skips.
 On non-Windows hosts, the PowerShell metadata checks skip when `powershell.exe` is unavailable.

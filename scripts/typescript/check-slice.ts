@@ -79,6 +79,87 @@ function reportFailure(
   console.error(`${slice}: ${check} failed (${detail})`);
 }
 
+const installation = complete || slice === "S12";
+const netnsTier = !rtr && !installation;
+const carriers = [
+  ["S01", "s01"],
+  ["S01", "s01-timing"],
+  ["S02", "golden"],
+  ["S02", "safety"],
+  ["S02", "s02-s03"],
+  ["S04", "s04-s05"],
+  ["S06", "s06-s07"],
+  ["S08", "s08-s10"],
+  ["S08", "s08-s10-timing"],
+] as const;
+const testFile = (name: string): string =>
+  fileURLToPath(
+    new URL(`../../tests/typescript/${name}.test.js`, import.meta.url),
+  );
+const deliveries = paths!.split(",").map((path) => {
+  const native = path === "native";
+  const serialPrimary = rtr && !native;
+  const suite = complete
+    ? [
+        "s13",
+        "s12",
+        ...(native
+          ? [
+              "raw",
+              "identity-rule-create",
+              "identity-rule-delete",
+              "identity-traffic-exclusion-remove",
+            ]
+          : []),
+        "final-coverage",
+        "install-packed",
+      ]
+    : installation
+      ? ["s12"]
+      : rtr
+        ? [native ? "s11" : "s11-artium"]
+        : carriers
+            .filter(
+              ([from, name]) => from <= slice && (native || name !== "golden"),
+            )
+            .map(([, name]) => name);
+  return {
+    path,
+    serialPrimary,
+    tests: suite.filter((name) => !name.endsWith("-timing")).map(testFile),
+    timed: [
+      ...suite.filter((name) => name.endsWith("-timing")).map(testFile),
+      ...(complete && !native ? [testFile("s13-artium")] : []),
+    ],
+    netns: netnsTier && native ? testFile("netns") : undefined,
+  };
+});
+const harness = fileURLToPath(
+  new URL("../../tests/typescript/harness.js", import.meta.url),
+);
+function checkTestFile(file: string, concurrent: boolean): void {
+  const source = readFileSync(file, "utf8");
+  const problem = /["']\.{1,2}\/[^"']+\.test\.js["']/.test(source)
+    ? "imports another test file"
+    : file === harness &&
+        (source.match(/["']node:test["']/g)?.length !== 1 ||
+          !source.includes('import { before, after } from "node:test";'))
+      ? "registers tests from the shared harness"
+      : concurrent &&
+          /\.elapsed\b|performance\.now\(|\.time\b|\.epoch\b/.test(source)
+        ? "reads wall-clock time outside a serial -timing file"
+        : undefined;
+  if (problem) {
+    console.error(`${slice}: ${file} ${problem}`);
+    process.exit(1);
+  }
+}
+checkTestFile(harness, false);
+for (const { tests, timed, serialPrimary, netns } of deliveries) {
+  for (const file of tests) checkTestFile(file, !serialPrimary);
+  for (const file of timed) checkTestFile(file, false);
+  if (netns) checkTestFile(netns, false);
+}
 if (complete) {
   for (const [script, ...arguments_] of [
     ["generate.js", "--check"],
@@ -115,61 +196,6 @@ if (complete) {
       reportFailure(`${prerequisite} prerequisite`, result);
       process.exit(result.status ?? 1);
     }
-  }
-}
-const installation = complete || slice === "S12";
-const netnsTier = !rtr && !installation;
-const carriers = [
-  ["S01", "s01"],
-  ["S01", "s01-timing"],
-  ["S02", "golden"],
-  ["S02", "safety"],
-  ["S02", "s02-s03"],
-  ["S04", "s04-s05"],
-  ["S06", "s06-s07"],
-  ["S08", "s08-s10"],
-  ["S08", "s08-s10-timing"],
-] as const;
-const suite = complete
-  ? [
-      "s13",
-      "s12",
-      "raw",
-      "identity-rule-create",
-      "identity-rule-delete",
-      "identity-traffic-exclusion-remove",
-      "final-coverage",
-      "install-packed",
-    ]
-  : installation
-    ? ["s12"]
-    : rtr
-      ? ["s11"]
-      : carriers.filter(([from]) => from <= slice).map(([, name]) => name);
-const testFile = (name: string): string =>
-  fileURLToPath(
-    new URL(`../../tests/typescript/${name}.test.js`, import.meta.url),
-  );
-const tests = suite.filter((name) => !name.endsWith("-timing")).map(testFile);
-const timed = suite.filter((name) => name.endsWith("-timing")).map(testFile);
-const harness = fileURLToPath(
-  new URL("../../tests/typescript/harness.js", import.meta.url),
-);
-for (const file of [...tests, ...timed, harness]) {
-  const source = readFileSync(file, "utf8");
-  const problem = /["']\.\/[^"']+\.test\.js["']/.test(source)
-    ? "imports another test file"
-    : file === harness &&
-        (source.split('"node:test"').length !== 2 ||
-          !source.includes('import { before, after } from "node:test";'))
-      ? "registers tests from the shared harness"
-      : tests.includes(file) &&
-          /\.elapsed\b|performance\.now\(|\.time\b|\.epoch\b/.test(source)
-        ? "reads wall-clock time outside a serial -timing file"
-        : undefined;
-  if (problem) {
-    console.error(`${slice}: ${file} ${problem}`);
-    process.exit(1);
   }
 }
 const deny = join(evidence, "network-deny");
@@ -233,7 +259,7 @@ function recordTap(
   process.exitCode = result.status || 1;
   return false;
 }
-for (const path of paths!.split(",")) {
+for (const { path, tests, timed, serialPrimary, netns } of deliveries) {
   const denied = path === "native";
   let primitives = "";
   if (denied && rtr) {
@@ -296,48 +322,16 @@ for (const path of paths!.split(",")) {
         },
       },
     );
-  const result = nodeTest(
-    rtr && path === "artium"
-      ? [
-          fileURLToPath(
-            new URL(
-              "../../tests/typescript/s11-artium.test.js",
-              import.meta.url,
-            ),
-          ),
-        ]
-      : tests,
-    false,
-  );
+  const result = nodeTest(tests, serialPrimary);
   if (!recordTap(path, result, false)) break;
-  const serial = [
-    ...timed,
-    ...(complete && path === "artium"
-      ? [
-          fileURLToPath(
-            new URL(
-              "../../tests/typescript/s13-artium.test.js",
-              import.meta.url,
-            ),
-          ),
-        ]
-      : []),
-  ];
-  if (serial.length) {
-    const timing = nodeTest(serial, true);
+  if (timed.length) {
+    const timing = nodeTest(timed, true);
     if (!recordTap(`${path}-timing`, timing, false)) break;
     appendFileSync(join(evidence, `${path}.tap`), timing.stdout ?? "");
   }
-  if (netnsTier && path === "native") {
+  if (netns) {
     const tier = runNodeInNetns(
-      [
-        "--test",
-        "--test-reporter=tap",
-        "--test-name-pattern=^netns ",
-        fileURLToPath(
-          new URL("../../tests/typescript/netns.test.js", import.meta.url),
-        ),
-      ],
+      ["--test", "--test-reporter=tap", "--test-name-pattern=^netns ", netns],
       { S01_ACTIVE_PATH: path },
     );
     if ("unavailable" in tier) {
