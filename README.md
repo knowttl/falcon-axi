@@ -106,7 +106,9 @@ Registered commands can create NG-SIEM jobs, run bounded MalQuery searches, and 
 RTR previews locally; execution requires profile opt-in, a fixed command allowlist, `--execute`, and exact `--confirm`.
 `raw get` sends a GET to any validated Falcon API path; choose a route documented by CrowdStrike as a read.
 `raw write` sends one POST, PUT, PATCH or DELETE with no profile opt-in, preview, confirmation, or journal, and never replays it.
-`identity graphql` sends one caller-written query or mutation the same way.
+`identity graphql` accepts one caller-written query or mutation document.
+A query can retry eligible upstream failures and can page over a supported connection.
+A mutation needs no profile opt-in, preview, confirmation, or journal and is sent once without replay.
 Falcon authorizes the selected route using the API client's scopes.
 Raw output preserves fields while redacting secrets in their names and values.
 Set `FALCON_AXI_READ_ONLY=1` to block the operations listed in [shipped enforcement](docs/read-only.md).

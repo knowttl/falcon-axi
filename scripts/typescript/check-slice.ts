@@ -220,7 +220,7 @@ for (const path of paths!.split(",")) {
       ...(installation
         ? [
             complete && path === "native"
-              ? "--test-name-pattern=S1[23]|^raw |^identity rule create |^scopes distinguishes raw routes"
+              ? "--test-name-pattern=S1[23]|^raw |^identity rule (create|delete) |^scopes distinguishes raw routes"
               : complete
                 ? "--test-name-pattern=S1[23]"
                 : "--test-name-pattern=S12",

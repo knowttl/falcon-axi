@@ -377,7 +377,7 @@ test("raw write sends the method, path, query and body once without a preview or
     name: "synthetic",
     enabled: true,
   });
-  await assert.rejects(readFile(env.FALCON_AXI_WRITE_LOG!));
+  await assert.rejects(readFile(env.FALCON_AXI_WRITE_LOG!), { code: "ENOENT" });
 });
 
 for (const method of ["POST", "PUT", "DELETE"])
@@ -535,7 +535,7 @@ test("raw write sends a caller-written identity GraphQL mutation unchanged witho
   assert.equal(requests()[0]!.method, "POST");
   assert.equal(requests()[0]!.url, identityGraphqlPath);
   assert.deepEqual(JSON.parse(requests()[0]!.body), identityMutation);
-  await assert.rejects(readFile(env.FALCON_AXI_WRITE_LOG!));
+  await assert.rejects(readFile(env.FALCON_AXI_WRITE_LOG!), { code: "ENOENT" });
 });
 
 for (const status of [200, 403])
