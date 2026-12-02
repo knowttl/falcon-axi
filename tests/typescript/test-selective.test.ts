@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { test } from "node:test";
 import {
-  KNOWN_HARNESS_TESTS,
-  LEAF_SOURCE_TESTS,
+  HARNESS_TEST_COVERAGE,
+  LEAF_SOURCE_FILES,
   SHARED_FALLBACK_FILES,
   buildDependencyGraph,
   discoverChangedFiles,
@@ -33,6 +33,7 @@ function walkFiles(directory: string, base: string): string[] {
 
 function makeGraph(
   edges: Readonly<Record<string, readonly string[]>>,
+  digests: Readonly<Record<string, string>> = {},
 ): DependencyGraph {
   const importsByFile = new Map<string, Set<string>>();
   const importedBy = new Map<string, Set<string>>();
@@ -51,7 +52,12 @@ function makeGraph(
       reverse.add(from);
     }
   }
-  return { importsByFile, importedBy, testFiles: testFiles.sort() };
+  return {
+    importsByFile,
+    importedBy,
+    testFiles: testFiles.sort(),
+    digests: new Map(Object.entries(digests)),
+  };
 }
 
 test("test:selective skips tests when there are no changed files", () => {
@@ -128,8 +134,10 @@ test("test:selective runs self-test alongside full fallback when test-selective.
   assert.equal(plan.runSelfTest, true);
 });
 
-test("test:selective maps leaf source files to targeted tests", () => {
-  const rulePlan = selectPlan(["src/identity-rule.ts"], () => true);
+test("test:selective maps leaf source files to explicit harness and dependent tests", () => {
+  const graph = buildDependencyGraph(resolve("."));
+
+  const rulePlan = selectPlan(["src/identity-rule.ts"], () => true, graph);
   assert.equal(rulePlan.mode, "selective");
   assert.deepEqual(rulePlan.tests, [
     "identity-rule-create",
@@ -138,26 +146,44 @@ test("test:selective maps leaf source files to targeted tests", () => {
   assert.equal(rulePlan.runArchitectureCheck, true);
   assert.equal(rulePlan.runGenerateCheck, false);
 
-  const searchPlan = selectPlan(["src/search.ts"], () => true);
+  const investigationPlan = selectPlan(
+    ["src/investigation.ts"],
+    () => true,
+    graph,
+  );
+  assert.equal(investigationPlan.mode, "selective");
+  assert.deepEqual(investigationPlan.tests, ["golden", "s02-s03"]);
+
+  const searchPlan = selectPlan(["src/search.ts"], () => true, graph);
   assert.equal(searchPlan.mode, "selective");
-  assert.deepEqual(searchPlan.tests, ["s08-s10", "safety"]);
+  assert.deepEqual(searchPlan.tests, [
+    "golden",
+    "s01",
+    "s06-s07",
+    "s08-s10",
+    "s11",
+    "safety",
+  ]);
   assert.deepEqual(searchPlan.timed, ["s08-s10-timing"]);
 
-  const fsPlan = selectPlan(["src/rtr-filesystem.ts"], () => true);
+  const fsPlan = selectPlan(["src/rtr-filesystem.ts"], () => true, graph);
   assert.equal(fsPlan.mode, "selective");
   assert.equal(fsPlan.runPrimitiveProbe, true);
-  assert.deepEqual(fsPlan.tests, ["raw", "s11"]);
+  assert.ok(fsPlan.tests.includes("raw"));
+  assert.ok(fsPlan.tests.includes("s11"));
 
-  const skillPlan = selectPlan(["src/skill.ts"], () => true);
+  const skillPlan = selectPlan(["src/skill.ts"], () => true, graph);
   assert.equal(skillPlan.mode, "selective");
   assert.deepEqual(skillPlan.tests, ["s13"]);
   assert.equal(skillPlan.runGenerateCheck, true);
 });
 
-test("test:selective follows direct and transitive source imports to dependent tests", () => {
+test("test:selective follows direct, transitive, and shared-hub source imports to dependent tests", () => {
   const graph = makeGraph({
     "src/search.ts": ["src/cql.ts"],
+    "src/cli.ts": ["src/identity-traffic.ts"],
     "tests/typescript/search-extra.test.ts": ["src/search.ts"],
+    "tests/typescript/cli-extra.test.ts": ["src/cli.ts"],
   });
 
   const direct = selectPlan(["src/search.ts"], () => true, graph);
@@ -167,20 +193,52 @@ test("test:selective follows direct and transitive source imports to dependent t
   const transitive = selectPlan(["src/cql.ts"], () => true, graph);
   assert.equal(transitive.mode, "selective");
   assert.ok(transitive.tests.includes("search-extra"));
+
+  const throughShared = selectPlan(
+    ["src/identity-traffic.ts"],
+    () => true,
+    graph,
+  );
+  assert.equal(throughShared.mode, "selective");
+  assert.ok(throughShared.tests.includes("cli-extra"));
+  assert.ok(throughShared.tests.includes("identity-traffic-exclusion-remove"));
 });
 
-test("test:selective falls back to full suite when an unmapped harness test exists", () => {
-  const graph = makeGraph({
+test("test:selective falls back to full suite when an unmapped or modified harness test exists", () => {
+  const unmappedGraph = makeGraph({
     "tests/typescript/new-search-blackbox.test.ts": [
       "tests/typescript/harness.ts",
     ],
   });
 
-  const plan = selectPlan(["src/search.ts"], () => true, graph);
-  assert.equal(plan.mode, "full");
+  const unmappedPlan = selectPlan(["src/search.ts"], () => true, unmappedGraph);
+  assert.equal(unmappedPlan.mode, "full");
   assert.ok(
-    plan.reasons.some((reason) =>
-      reason.includes("tests/typescript/new-search-blackbox.test.ts"),
+    unmappedPlan.reasons.some((reason) =>
+      reason.includes("unmapped harness test"),
+    ),
+  );
+
+  const modifiedGraph = makeGraph(
+    {
+      "tests/typescript/s02-s03.test.ts": ["tests/typescript/harness.ts"],
+    },
+    {
+      "tests/typescript/s02-s03.test.ts": "0".repeat(64),
+    },
+  );
+
+  const modifiedPlan = selectPlan(
+    ["src/identity-traffic.ts"],
+    () => true,
+    modifiedGraph,
+  );
+  assert.equal(modifiedPlan.mode, "full");
+  assert.ok(
+    modifiedPlan.reasons.some((reason) =>
+      reason.includes(
+        "modified harness test with unaudited dependencies: tests/typescript/s02-s03.test.ts",
+      ),
     ),
   );
 });
@@ -269,24 +327,27 @@ test("test:selective runs directly changed test files and falls back on deleted 
   assert.equal(deleted.mode, "full");
 });
 
-test("test:selective accounts for every src file and harness test without overlap", () => {
+test("test:selective accounts for every src file and audits every harness test digest", () => {
   const root = resolve(".");
   const srcFiles = walkFiles(join(root, "src"), root);
   for (const file of srcFiles) {
     const inShared = SHARED_FALLBACK_FILES.has(file);
-    const inLeaf = Object.hasOwn(LEAF_SOURCE_TESTS, file);
+    const inLeaf = LEAF_SOURCE_FILES.has(file);
     assert.ok(
       inShared !== inLeaf,
-      `${file} must be in exactly one of SHARED_FALLBACK_FILES or LEAF_SOURCE_TESTS`,
+      `${file} must be in exactly one of SHARED_FALLBACK_FILES or LEAF_SOURCE_FILES`,
     );
   }
-  for (const [source, names] of Object.entries(LEAF_SOURCE_TESTS)) {
-    assert.ok(names.length > 0, `${source} must map to at least one test`);
-    for (const name of names) {
-      const testPath = join(root, "tests/typescript", `${name}.test.ts`);
+  for (const [name, entry] of Object.entries(HARNESS_TEST_COVERAGE)) {
+    const testPath = join(root, "tests/typescript", `${name}.test.ts`);
+    assert.ok(
+      existsSync(testPath),
+      `HARNESS_TEST_COVERAGE references missing test file ${testPath}`,
+    );
+    for (const source of entry.sources) {
       assert.ok(
-        existsSync(testPath),
-        `${source} references missing test file ${testPath}`,
+        LEAF_SOURCE_FILES.has(source),
+        `HARNESS_TEST_COVERAGE[${name}] references non-leaf source ${source}`,
       );
     }
   }
@@ -298,9 +359,22 @@ test("test:selective accounts for every src file and harness test without overla
         .replace(/^tests\/typescript\//, "")
         .replace(/\.test\.ts$/, "");
       assert.ok(
-        KNOWN_HARNESS_TESTS.has(name),
-        `${testFile} imports harness.ts and must be accounted for in KNOWN_HARNESS_TESTS`,
+        Object.hasOwn(HARNESS_TEST_COVERAGE, name),
+        `${testFile} imports harness.ts and must be accounted for in HARNESS_TEST_COVERAGE`,
+      );
+      assert.equal(
+        graph.digests.get(testFile),
+        HARNESS_TEST_COVERAGE[name]!.sha256,
+        `${testFile} digest changed and must be re-audited in HARNESS_TEST_COVERAGE`,
       );
     }
+  }
+  for (const leaf of LEAF_SOURCE_FILES) {
+    const plan = selectPlan([leaf], () => true, graph);
+    assert.equal(plan.mode, "selective", `expected selective plan for ${leaf}`);
+    assert.ok(
+      plan.tests.length > 0 || plan.timed.length > 0 || plan.runPrimitiveProbe,
+      `${leaf} must select at least one test`,
+    );
   }
 });

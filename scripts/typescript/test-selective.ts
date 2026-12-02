@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import type { SpawnSyncReturns } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
@@ -71,66 +72,166 @@ export const SHARED_FALLBACK_PREFIXES: readonly string[] = [
   "tests/support/",
 ];
 
-export const LEAF_SOURCE_TESTS: Readonly<Record<string, readonly string[]>> = {
-  "src/cql.ts": ["s08-s10"],
-  "src/exposure.ts": ["s04-s05"],
-  "src/hook.ts": ["s12"],
-  "src/identity-rule.ts": ["identity-rule-create", "identity-rule-delete"],
-  "src/identity-traffic.ts": ["identity-traffic-exclusion-remove"],
-  "src/identity.ts": ["s08-s10", "s08-s10-timing"],
-  "src/inspection.ts": ["s06-s07"],
-  "src/inventory.ts": ["s04-s05", "identity-sensor-aggregate"],
-  "src/investigation.ts": ["s02-s03"],
-  "src/malquery.ts": ["s08-s10"],
-  "src/raw.ts": [
-    "raw",
-    "identity-rule-create",
-    "identity-rule-delete",
-    "identity-traffic-exclusion-remove",
-  ],
-  "src/rtr-filesystem.ts": ["native-filesystem", "s11", "raw"],
-  "src/rtr.ts": ["s11"],
-  "src/search.ts": ["s08-s10", "s08-s10-timing", "safety"],
-  "src/setup.ts": ["s12"],
-  "src/skill.ts": ["s13"],
-  "src/transport/documents.json": ["s08-s10"],
-  "src/transport/policy-rule.ts": [
-    "identity-rule-create",
-    "identity-rule-delete",
-  ],
-  "src/transport/raw-authority.ts": ["raw"],
-  "src/transport/search-authority.ts": ["s08-s10", "s08-s10-timing"],
-  "src/transport/traffic-exclusion.ts": ["identity-traffic-exclusion-remove"],
-  "src/windows-acl.ts": ["safety", "s01"],
-};
-
-export const KNOWN_HARNESS_TESTS = new Set<string>([
-  "golden",
-  "identity-rule-create",
-  "identity-rule-delete",
-  "identity-sensor-aggregate",
-  "identity-traffic-exclusion-remove",
-  "netns",
-  "raw",
-  "s01",
-  "s01-timing",
-  "s02-s03",
-  "s04-s05",
-  "s06-s07",
-  "s08-s10",
-  "s08-s10-timing",
-  "s11",
-  "s11-artium",
-  "s12",
-  "s13",
-  "s13-artium",
-  "safety",
+export const LEAF_SOURCE_FILES = new Set<string>([
+  "src/cql.ts",
+  "src/exposure.ts",
+  "src/hook.ts",
+  "src/identity-rule.ts",
+  "src/identity-traffic.ts",
+  "src/identity.ts",
+  "src/inspection.ts",
+  "src/inventory.ts",
+  "src/investigation.ts",
+  "src/malquery.ts",
+  "src/raw.ts",
+  "src/rtr-filesystem.ts",
+  "src/rtr.ts",
+  "src/search.ts",
+  "src/setup.ts",
+  "src/skill.ts",
+  "src/transport/documents.json",
+  "src/transport/policy-rule.ts",
+  "src/transport/raw-authority.ts",
+  "src/transport/search-authority.ts",
+  "src/transport/traffic-exclusion.ts",
+  "src/windows-acl.ts",
 ]);
+
+export interface HarnessCoverageEntry {
+  sha256: string;
+  sources: readonly string[];
+}
+
+export const HARNESS_TEST_COVERAGE: Readonly<
+  Record<string, HarnessCoverageEntry>
+> = {
+  golden: {
+    sha256: "c20c1a2f3477da8f940401f0af9fe2e1ad7e5ccf6d5b7c7a1a49bbc84e792664",
+    sources: [
+      "src/cql.ts",
+      "src/exposure.ts",
+      "src/identity.ts",
+      "src/inspection.ts",
+      "src/inventory.ts",
+      "src/investigation.ts",
+      "src/malquery.ts",
+      "src/rtr.ts",
+      "src/search.ts",
+      "src/setup.ts",
+      "src/transport/documents.json",
+      "src/transport/search-authority.ts",
+    ],
+  },
+  "identity-rule-create": {
+    sha256: "aa686b53b8e2d42beda175a6c6e551531b189ad13c213ee9d0697f458084c131",
+    sources: [
+      "src/identity-rule.ts",
+      "src/raw.ts",
+      "src/transport/policy-rule.ts",
+    ],
+  },
+  "identity-rule-delete": {
+    sha256: "e91397260bbea3dd6421c8bc7d72ef108c0c3c5fca8aa3a83cc3c4ce9cce91a7",
+    sources: [
+      "src/identity-rule.ts",
+      "src/raw.ts",
+      "src/transport/policy-rule.ts",
+    ],
+  },
+  "identity-sensor-aggregate": {
+    sha256: "156e4901b6df8dc128afff477227350f52db87ec4356cbb2dcd992854ea2aae5",
+    sources: ["src/inventory.ts"],
+  },
+  "identity-traffic-exclusion-remove": {
+    sha256: "da2bbc800585fb6cae6045e9fc89324786053583e80b9cf0bbccc254558e87c3",
+    sources: [
+      "src/identity-traffic.ts",
+      "src/raw.ts",
+      "src/transport/traffic-exclusion.ts",
+    ],
+  },
+  netns: {
+    sha256: "9a0e9658c0e0be738353b5d2520d386b2592bf26d9f991d9a382793797d597ee",
+    sources: [],
+  },
+  raw: {
+    sha256: "b90cee71132d4eb48a09f41c2bd26d4b3d966bd59517b63c27855e73d142b50b",
+    sources: [
+      "src/raw.ts",
+      "src/rtr-filesystem.ts",
+      "src/transport/raw-authority.ts",
+    ],
+  },
+  s01: {
+    sha256: "66842cc4083407dae9f79c616c821c894bf57f1fbc5720ade1212f7985250d49",
+    sources: ["src/windows-acl.ts"],
+  },
+  "s01-timing": {
+    sha256: "8966a4420fd51bf779a596cd9616cc716680ecdc998025cf0499275936f8a7d5",
+    sources: [],
+  },
+  "s02-s03": {
+    sha256: "6f428ff929637d102b84662cf31bc10a23dffb61ec797629d5b838ad28ec0cc8",
+    sources: ["src/investigation.ts"],
+  },
+  "s04-s05": {
+    sha256: "8c4cade7025721a24b8a35ef1e9234bb69921cef73ad269a7a6af4a82f81fe58",
+    sources: ["src/exposure.ts", "src/inventory.ts"],
+  },
+  "s06-s07": {
+    sha256: "a66c9e02575f1f866e564de2f4432639609e2d1cdf1a3284b213c52eccd29485",
+    sources: ["src/inspection.ts"],
+  },
+  "s08-s10": {
+    sha256: "54061d4c48ade732b9d04d443cfddd63240ff9760242e5ec588968fd4600a216",
+    sources: [
+      "src/cql.ts",
+      "src/identity.ts",
+      "src/malquery.ts",
+      "src/search.ts",
+      "src/transport/documents.json",
+      "src/transport/search-authority.ts",
+    ],
+  },
+  "s08-s10-timing": {
+    sha256: "1dff9ceae93190bdcb6cc8da9daae8b14482d55e8814bf25685d699384926ced",
+    sources: [
+      "src/identity.ts",
+      "src/search.ts",
+      "src/transport/search-authority.ts",
+    ],
+  },
+  s11: {
+    sha256: "bd3041b5bff2ec02e584248d57cc7df57f032e86a2ccc33b97f7efee8172ff63",
+    sources: ["src/rtr.ts", "src/rtr-filesystem.ts"],
+  },
+  "s11-artium": {
+    sha256: "94e7a3030692ee784d12f7c39075f29a2f2c44e9b944f845d4c164c46830843c",
+    sources: [],
+  },
+  s12: {
+    sha256: "a9879a4f9ac57a8862be6f8ddb4c202e940f2891f751cd078b39b2bb589d89e1",
+    sources: ["src/hook.ts", "src/setup.ts"],
+  },
+  s13: {
+    sha256: "01a694857912caedadec7228ee30614d4f5fdcd442138343b2d25f597efb2b67",
+    sources: ["src/skill.ts"],
+  },
+  "s13-artium": {
+    sha256: "c94985f0898de2ab2d06273e6ec783ec0db04eb7a548c9de6b4338a15c33a89e",
+    sources: [],
+  },
+  safety: {
+    sha256: "97dc98579e9afbb058c3e4f6e1524829e13f43c337ab595a4efd394a88a0a60e",
+    sources: ["src/search.ts", "src/windows-acl.ts"],
+  },
+};
 
 export interface DependencyGraph {
   importsByFile: ReadonlyMap<string, ReadonlySet<string>>;
   importedBy: ReadonlyMap<string, ReadonlySet<string>>;
   testFiles: readonly string[];
+  digests: ReadonlyMap<string, string>;
 }
 
 export interface SelectivePlan {
@@ -224,10 +325,13 @@ export function buildDependencyGraph(root: string): DependencyGraph {
   const allFiles = [...srcFiles, ...tsTestDirFiles];
   const importsByFile = new Map<string, Set<string>>();
   const importedBy = new Map<string, Set<string>>();
+  const digests = new Map<string, string>();
 
   for (const file of allFiles) {
+    const rawBytes = readFileSync(join(root, file));
+    digests.set(file, createHash("sha256").update(rawBytes).digest("hex"));
+    const content = rawBytes.toString("utf8");
     const imports = new Set<string>();
-    const content = readFileSync(join(root, file), "utf8");
     for (const specifier of extractRelativeSpecifiers(content)) {
       const target = resolveImportTarget(file, specifier, root);
       imports.add(target);
@@ -244,7 +348,7 @@ export function buildDependencyGraph(root: string): DependencyGraph {
   const testFiles = tsTestDirFiles.filter(
     (file) => isDirectTestFile(file) !== undefined,
   );
-  return { importsByFile, importedBy, testFiles };
+  return { importsByFile, importedBy, testFiles, digests };
 }
 
 function collectDependentTests(
@@ -262,7 +366,6 @@ function collectDependentTests(
     for (const dependent of dependents) {
       if (visited.has(dependent)) continue;
       if (dependent === "tests/typescript/harness.ts") continue;
-      if (SHARED_FALLBACK_FILES.has(dependent)) continue;
       visited.add(dependent);
       const testName = isDirectTestFile(dependent);
       if (testName) {
@@ -273,6 +376,14 @@ function collectDependentTests(
     }
   }
   return [...tests].sort();
+}
+
+function collectHarnessTestsForSource(sourceFile: string): string[] {
+  const matched: string[] = [];
+  for (const [name, entry] of Object.entries(HARNESS_TEST_COVERAGE)) {
+    if (entry.sources.includes(sourceFile)) matched.push(name);
+  }
+  return matched.sort();
 }
 
 function testUsesHarness(testFile: string, graph: DependencyGraph): boolean {
@@ -293,16 +404,24 @@ function testUsesHarness(testFile: string, graph: DependencyGraph): boolean {
   return false;
 }
 
-function findUnmappedHarnessTests(graph: DependencyGraph): string[] {
-  const unmapped: string[] = [];
+function findUncertainHarnessTests(graph: DependencyGraph): string[] {
+  const problems: string[] = [];
   for (const testFile of graph.testFiles) {
+    if (!testUsesHarness(testFile, graph)) continue;
     const name = isDirectTestFile(testFile);
-    if (!name || KNOWN_HARNESS_TESTS.has(name)) continue;
-    if (testUsesHarness(testFile, graph)) {
-      unmapped.push(testFile);
+    if (!name || !Object.hasOwn(HARNESS_TEST_COVERAGE, name)) {
+      problems.push(`unmapped harness test: ${testFile}`);
+      continue;
+    }
+    const expected = HARNESS_TEST_COVERAGE[name]!.sha256;
+    const actual = graph.digests.get(testFile);
+    if (actual !== expected) {
+      problems.push(
+        `modified harness test with unaudited dependencies: ${testFile}`,
+      );
     }
   }
-  return unmapped.sort();
+  return problems.sort();
 }
 
 export function selectPlan(
@@ -372,21 +491,24 @@ export function selectPlan(
       continue;
     }
 
-    const mapped = LEAF_SOURCE_TESTS[file];
-    if (mapped) {
+    if (LEAF_SOURCE_FILES.has(file)) {
       sawCode = true;
       sawLeafSource = true;
       runArchitectureCheck = true;
       if (file === "src/skill.ts") runGenerateCheck = true;
-      for (const name of mapped) {
-        if (name === "native-filesystem") runPrimitiveProbe = true;
-        else selected.add(name);
-      }
+      const matched = new Set<string>(collectHarnessTestsForSource(file));
       if (graph) {
         for (const name of collectDependentTests(file, graph)) {
-          if (name === "native-filesystem") runPrimitiveProbe = true;
-          else selected.add(name);
+          matched.add(name);
         }
+      }
+      if (matched.size === 0) {
+        fallbackReasons.push(`no mapped or dependent tests for leaf: ${file}`);
+        continue;
+      }
+      for (const name of matched) {
+        if (name === "native-filesystem") runPrimitiveProbe = true;
+        else selected.add(name);
       }
       continue;
     }
@@ -407,8 +529,8 @@ export function selectPlan(
   }
 
   if (sawLeafSource && graph) {
-    for (const unmapped of findUnmappedHarnessTests(graph)) {
-      fallbackReasons.push(`unmapped harness test: ${unmapped}`);
+    for (const problem of findUncertainHarnessTests(graph)) {
+      fallbackReasons.push(problem);
     }
   }
 
