@@ -1,389 +1,364 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import {
-  HARNESS_TEST_COVERAGE,
-  LEAF_SOURCE_FILES,
-  SHARED_FALLBACK_FILES,
   buildDependencyGraph,
   discoverChangedFiles,
   selectPlan,
 } from "../../scripts/typescript/test-selective.js";
-import type { DependencyGraph } from "../../scripts/typescript/test-selective.js";
 
-function walkFiles(directory: string, base: string): string[] {
-  const results: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const full = join(directory, entry.name);
-    if (entry.isDirectory()) results.push(...walkFiles(full, base));
-    else results.push(relative(base, full).replaceAll("\\", "/"));
+function withTempRepo(
+  files: Record<string, string>,
+  run: (repo: string) => void,
+): void {
+  const repo = mkdtempSync(join(tmpdir(), "falcon-selective-test-"));
+  try {
+    if (!Object.hasOwn(files, "package.json")) {
+      writeFileSync(
+        join(repo, "package.json"),
+        JSON.stringify({
+          name: "@knowttl/falcon-axi",
+          files: ["skills/falcon-axi", "LICENSE"],
+        }),
+      );
+    }
+    for (const [relPath, content] of Object.entries(files)) {
+      const fullPath = join(repo, relPath);
+      mkdirSync(dirname(fullPath), { recursive: true });
+      writeFileSync(fullPath, content);
+    }
+    run(repo);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
   }
-  return results.sort();
 }
 
-function makeGraph(
-  edges: Readonly<Record<string, readonly string[]>>,
-  digests: Readonly<Record<string, string>> = {},
-): DependencyGraph {
-  const importsByFile = new Map<string, Set<string>>();
-  const importedBy = new Map<string, Set<string>>();
-  const testFiles: string[] = [];
-  for (const [from, targets] of Object.entries(edges)) {
-    importsByFile.set(from, new Set(targets));
-    if (/^tests\/typescript\/[^/]+\.test\.ts$/.test(from)) {
-      testFiles.push(from);
-    }
-    for (const target of targets) {
-      let reverse = importedBy.get(target);
-      if (!reverse) {
-        reverse = new Set<string>();
-        importedBy.set(target, reverse);
-      }
-      reverse.add(from);
-    }
-  }
-  return {
-    importsByFile,
-    importedBy,
-    testFiles: testFiles.sort(),
-    digests: new Map(Object.entries(digests)),
-  };
-}
-
-test("test:selective skips tests when there are no changed files", () => {
-  const plan = selectPlan([]);
+test("test:selective skips when no files changed", () => {
+  const plan = selectPlan([], () => true);
   assert.equal(plan.mode, "none");
   assert.deepEqual(plan.tests, []);
   assert.deepEqual(plan.timed, []);
 });
 
-test("test:selective skips tests for docs-only diffs", () => {
-  const plan = selectPlan([
-    "README.md",
-    "AGENTS.md",
-    "docs/design/v1.md",
-    "docs/design/v1-typescript.md",
-  ]);
+test("test:selective skips tests for unreferenced markdown docs only", () => {
+  const graph = buildDependencyGraph(resolve("."));
+  const plan = selectPlan(
+    ["docs/design/v1.md", "docs/design/v1-typescript.md", "AGENTS.md"],
+    () => true,
+    graph,
+  );
   assert.equal(plan.mode, "docs-only");
   assert.deepEqual(plan.tests, []);
   assert.deepEqual(plan.timed, []);
-  assert.equal(plan.runGenerateCheck, false);
+  assert.equal(plan.runSelfTest, false);
 });
 
-test("test:selective keeps generated docs diffs lightweight with docs-check mode", () => {
+test("test:selective falls back to full suite with self-test on shared, config, helper, and fixture files", () => {
+  const graph = buildDependencyGraph(resolve("."));
   for (const file of [
-    "docs/commands.md",
-    "skills/falcon-axi/SKILL.md",
-    "skills/falcon-axi/references/host-list.md",
-  ]) {
-    const plan = selectPlan([file]);
-    assert.equal(plan.mode, "docs-check", file);
-    assert.deepEqual(plan.tests, []);
-    assert.deepEqual(plan.timed, []);
-    assert.equal(plan.runGenerateCheck, true);
-    assert.equal(plan.runArchitectureCheck, false);
-  }
-});
-
-test("test:selective falls back to full suite for shared, config, helper, fixture, script, and unknown files", () => {
-  const cases = [
     "package.json",
     "pnpm-lock.yaml",
     "tsconfig.json",
-    "artium-invocations.json",
-    ".github/workflows/ci.yml",
-    "native/checksums.json",
-    "scripts/typescript/build.ts",
-    "scripts/typescript/check-slice.ts",
     "src/core.ts",
     "src/cli.ts",
-    "src/auth.ts",
-    "src/metadata.ts",
+    "src/domain.ts",
     "src/transport/https.ts",
-    "src/transport/operations.ts",
+    "scripts/typescript/check-slice.ts",
+    "scripts/typescript/test-selective.ts",
     "tests/typescript/harness.ts",
-    "tests/typescript/network-deny.c",
-    "tests/typescript/netns.test.ts",
     "tests/fixtures/alerts/query-page.json",
-    "tests/golden/version-long.txt",
-    "tests/golden/scenarios/auth-status.json",
+    "tests/golden/help-top.txt",
     "tests/migration/coverage.json",
-    "tests/diagnostics/response-diagnostics-vectors.json",
-    "tests/offline/test_cli.py",
-    "some/unclassified/file.ts",
-  ];
-  for (const file of cases) {
-    const plan = selectPlan([file], () => true);
-    assert.equal(plan.mode, "full", `expected full fallback for ${file}`);
-    assert.ok(plan.reasons.length > 0);
-  }
-});
-
-test("test:selective runs self-test alongside full fallback when test-selective.ts changes", () => {
-  const plan = selectPlan(["scripts/typescript/test-selective.ts"], () => true);
-  assert.equal(plan.mode, "full");
-  assert.equal(plan.runSelfTest, true);
-});
-
-test("test:selective maps leaf source files to explicit harness and dependent tests", () => {
-  const graph = buildDependencyGraph(resolve("."));
-
-  const rulePlan = selectPlan(["src/identity-rule.ts"], () => true, graph);
-  assert.equal(rulePlan.mode, "selective");
-  assert.deepEqual(rulePlan.tests, [
-    "identity-rule-create",
-    "identity-rule-delete",
-  ]);
-  assert.equal(rulePlan.runArchitectureCheck, true);
-  assert.equal(rulePlan.runGenerateCheck, false);
-
-  const investigationPlan = selectPlan(
-    ["src/investigation.ts"],
-    () => true,
-    graph,
-  );
-  assert.equal(investigationPlan.mode, "selective");
-  assert.deepEqual(investigationPlan.tests, ["golden", "s02-s03"]);
-
-  const searchPlan = selectPlan(["src/search.ts"], () => true, graph);
-  assert.equal(searchPlan.mode, "selective");
-  for (const expected of [
-    "golden",
-    "s01",
-    "s06-s07",
-    "s08-s10",
-    "s11",
-    "safety",
+    "native/checksums.json",
+    ".github/workflows/ci.yml",
   ]) {
-    assert.ok(searchPlan.tests.includes(expected), expected);
+    const plan = selectPlan([file], () => true, graph);
+    assert.equal(plan.mode, "full", `expected full fallback for ${file}`);
+    assert.equal(
+      plan.runSelfTest,
+      true,
+      `expected self-test on fallback for ${file}`,
+    );
   }
-  assert.deepEqual(searchPlan.timed, ["s08-s10-timing"]);
+});
 
-  const cqlPlan = selectPlan(["src/cql.ts"], () => true, graph);
-  assert.equal(cqlPlan.mode, "selective");
-  assert.ok(cqlPlan.tests.includes("s08-s10"));
-  assert.deepEqual(cqlPlan.timed, ["s08-s10-timing"]);
-
-  const fsPlan = selectPlan(["src/rtr-filesystem.ts"], () => true, graph);
-  assert.equal(fsPlan.mode, "selective");
-  assert.equal(fsPlan.runPrimitiveProbe, true);
-  assert.ok(fsPlan.tests.includes("raw"));
-  assert.ok(fsPlan.tests.includes("s11"));
-
+test("test:selective finding 1: src/skill.ts and src/malquery.ts select golden, s04-s05, and package-contract", () => {
+  const graph = buildDependencyGraph(resolve("."));
   const skillPlan = selectPlan(["src/skill.ts"], () => true, graph);
   assert.equal(skillPlan.mode, "selective");
-  assert.deepEqual(skillPlan.tests, ["s13"]);
+  assert.ok(
+    skillPlan.tests.includes("golden"),
+    "src/skill.ts must select golden",
+  );
+  assert.ok(skillPlan.tests.includes("s13"), "src/skill.ts must select s13");
+  assert.equal(skillPlan.runPackageContract, true);
   assert.equal(skillPlan.runGenerateCheck, true);
+
+  const malqueryPlan = selectPlan(["src/malquery.ts"], () => true, graph);
+  assert.equal(malqueryPlan.mode, "selective");
+  assert.ok(
+    malqueryPlan.tests.includes("s04-s05"),
+    "src/malquery.ts must select s04-s05",
+  );
+  assert.ok(
+    malqueryPlan.tests.includes("golden"),
+    "src/malquery.ts must select golden",
+  );
 });
 
-test("test:selective follows direct, transitive, and shared-hub source imports to dependent tests", () => {
-  const graph = makeGraph({
-    "src/search.ts": ["src/cql.ts"],
-    "src/cli.ts": ["src/identity-traffic.ts"],
-    "tests/typescript/search-extra.test.ts": ["src/search.ts"],
-    "tests/typescript/cli-extra.test.ts": ["src/cli.ts"],
-  });
+test("test:selective finding 2: identity-sensor-aggregate is covered and scenario json edits fall back to full suite", () => {
+  const root = resolve(".");
+  const graph = buildDependencyGraph(root);
+  assert.deepEqual(graph.unreachableTestFiles, []);
+  assert.ok(
+    graph.blackBoxTests.has("identity-sensor-aggregate"),
+    "identity-sensor-aggregate must be classified as a black-box test",
+  );
 
-  const direct = selectPlan(["src/search.ts"], () => true, graph);
-  assert.equal(direct.mode, "selective");
-  assert.ok(direct.tests.includes("search-extra"));
+  const identityPlan = selectPlan(["src/identity.ts"], () => true, graph);
+  assert.equal(identityPlan.mode, "selective");
+  assert.ok(
+    identityPlan.tests.includes("identity-sensor-aggregate"),
+    "src/identity.ts must select identity-sensor-aggregate",
+  );
 
-  const transitive = selectPlan(["src/cql.ts"], () => true, graph);
-  assert.equal(transitive.mode, "selective");
-  assert.ok(transitive.tests.includes("search-extra"));
+  const domainPlan = selectPlan(["src/domain.ts"], () => true, graph);
+  assert.equal(domainPlan.mode, "full");
+  assert.equal(domainPlan.runSelfTest, true);
 
-  const throughShared = selectPlan(
-    ["src/identity-traffic.ts"],
+  const scenarioPlan = selectPlan(
+    ["tests/golden/scenarios/home-view.json"],
     () => true,
     graph,
   );
-  assert.equal(throughShared.mode, "selective");
-  assert.ok(throughShared.tests.includes("cli-extra"));
-  assert.ok(throughShared.tests.includes("identity-traffic-exclusion-remove"));
+  assert.equal(scenarioPlan.mode, "full");
+  assert.equal(scenarioPlan.runSelfTest, true);
+
+  withTempRepo(
+    {
+      "src/leaf.ts": "export const x = 1;\n",
+      "src/unreachable.test.ts": "import './leaf.js';\n",
+    },
+    (repo) => {
+      const repoGraph = buildDependencyGraph(repo);
+      assert.deepEqual(repoGraph.unreachableTestFiles, [
+        "src/unreachable.test.ts",
+      ]);
+      const plan = selectPlan(
+        ["src/leaf.ts"],
+        (file) => existsSync(join(repo, file)),
+        repoGraph,
+      );
+      assert.equal(plan.mode, "full");
+      assert.ok(
+        plan.reasons.some((reason) =>
+          reason.includes("unreachable test file: src/unreachable.test.ts"),
+        ),
+      );
+    },
+  );
 });
 
-test("test:selective falls back to full suite when an unmapped or modified harness test exists", () => {
-  const unmappedGraph = makeGraph({
-    "tests/typescript/new-search-blackbox.test.ts": [
-      "tests/typescript/harness.ts",
+test("test:selective finding 3: computed dynamic import, dynamic require, and createRequire aliases fall back to full suite", () => {
+  withTempRepo(
+    {
+      "src/cql.ts": "export const x = 1;\n",
+      "tests/typescript/unit.test.ts":
+        "import { x } from '../../src/cql.js';\nconst target = './other.js';\nawait import(target);\nconsole.log(x);\n",
+    },
+    (repo) => {
+      const graph = buildDependencyGraph(repo);
+      const plan = selectPlan(
+        ["src/cql.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(plan.mode, "full");
+      assert.ok(
+        plan.reasons.some((reason) =>
+          reason.includes("non-literal dynamic import"),
+        ),
+      );
+    },
+  );
+
+  withTempRepo(
+    {
+      "src/cql.ts": "export const x = 1;\n",
+      "tests/typescript/unit.test.ts":
+        "import { createRequire as makeReq } from 'node:module';\nconst req = makeReq(import.meta.url);\nreq('../../src/cql.js');\n",
+    },
+    (repo) => {
+      const graph = buildDependencyGraph(repo);
+      const plan = selectPlan(
+        ["src/cql.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(plan.mode, "full");
+      assert.ok(
+        plan.reasons.some((reason) => reason.includes("createRequire")),
+      );
+    },
+  );
+
+  withTempRepo(
+    {
+      "src/cql.ts": "export const x = 1;\n",
+      "tests/typescript/unit.test.ts":
+        "import { x } from '../../src/cql.js';\nconst name = 'mod';\nrequire(name);\nconsole.log(x);\n",
+    },
+    (repo) => {
+      const graph = buildDependencyGraph(repo);
+      const plan = selectPlan(
+        ["src/cql.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(plan.mode, "full");
+      assert.ok(
+        plan.reasons.some((reason) => reason.includes("non-literal require")),
+      );
+    },
+  );
+});
+
+test("test:selective finding 4: package imports alias (#), self-reference, query suffix, and unresolvable specifiers fall back", () => {
+  const cases: [string, string, string][] = [
+    ["import alias", "import '#internal/cql';\n", "package import alias"],
+    [
+      "package self-reference",
+      "import '@knowttl/falcon-axi/cql';\n",
+      "package self-reference",
     ],
-  });
+    [
+      "query suffix",
+      "import '../../src/cql.js?v=1';\n",
+      "query or hash suffix",
+    ],
+    [
+      "hash suffix",
+      "import '../../src/cql.js#section';\n",
+      "query or hash suffix",
+    ],
+    [
+      "extensionless import",
+      "import '../../src/cql';\n",
+      "unresolvable relative specifier",
+    ],
+  ];
 
-  const unmappedPlan = selectPlan(["src/search.ts"], () => true, unmappedGraph);
-  assert.equal(unmappedPlan.mode, "full");
-  assert.ok(
-    unmappedPlan.reasons.some((reason) =>
-      reason.includes("unmapped harness test"),
-    ),
-  );
-
-  const modifiedGraph = makeGraph(
-    {
-      "tests/typescript/s02-s03.test.ts": ["tests/typescript/harness.ts"],
-    },
-    {
-      "tests/typescript/s02-s03.test.ts": "0".repeat(64),
-    },
-  );
-
-  const modifiedPlan = selectPlan(
-    ["src/identity-traffic.ts"],
-    () => true,
-    modifiedGraph,
-  );
-  assert.equal(modifiedPlan.mode, "full");
-  assert.ok(
-    modifiedPlan.reasons.some((reason) =>
-      reason.includes(
-        "modified harness test with unaudited dependencies: tests/typescript/s02-s03.test.ts",
-      ),
-    ),
-  );
-});
-
-test("test:selective invalidates golden coverage when a recorded scenario is added", () => {
-  const root = resolve(".");
-  const repo = mkdtempSync(join(tmpdir(), "falcon-selective-golden-"));
-  try {
-    mkdirSync(join(repo, "src"), { recursive: true });
-    mkdirSync(join(repo, "tests/typescript"), { recursive: true });
-    writeFileSync(join(repo, "src/identity-rule.ts"), "export const x = 1;\n");
-    writeFileSync(join(repo, "tests/typescript/harness.ts"), "export {};\n");
-    cpSync(
-      join(root, "tests/typescript/golden.test.ts"),
-      join(repo, "tests/typescript/golden.test.ts"),
+  for (const [label, testSource, expectedReason] of cases) {
+    withTempRepo(
+      {
+        "src/cql.ts": "export const x = 1;\n",
+        "tests/typescript/unit.test.ts": testSource,
+      },
+      (repo) => {
+        const graph = buildDependencyGraph(repo);
+        const plan = selectPlan(
+          ["src/cql.ts"],
+          (file) => existsSync(join(repo, file)),
+          graph,
+        );
+        assert.equal(plan.mode, "full", `${label} must trigger full fallback`);
+        assert.ok(
+          plan.reasons.some((reason) => reason.includes(expectedReason)),
+          `${label} expected reason containing ${expectedReason}, got ${plan.reasons.join("; ")}`,
+        );
+      },
     );
-    cpSync(
-      join(root, "tests/golden/scenarios"),
-      join(repo, "tests/golden/scenarios"),
-      { recursive: true },
-    );
-
-    const cleanGraph = buildDependencyGraph(repo);
-    const cleanPlan = selectPlan(
-      ["src/identity-rule.ts"],
-      () => true,
-      cleanGraph,
-    );
-    assert.equal(cleanPlan.mode, "selective");
-
-    writeFileSync(
-      join(repo, "tests/golden/scenarios/new-identity-rule-scenario.json"),
-      JSON.stringify({ argv: ["identity", "rule", "list"], exit_code: 0 }),
-    );
-    const staleGraph = buildDependencyGraph(repo);
-    const stalePlan = selectPlan(
-      ["src/identity-rule.ts"],
-      () => true,
-      staleGraph,
-    );
-    assert.equal(stalePlan.mode, "full");
-    assert.ok(
-      stalePlan.reasons.some((reason) =>
-        reason.includes("tests/typescript/golden.test.ts"),
-      ),
-    );
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
   }
 });
 
-test("test:selective applies harness coverage to transitive source dependents", () => {
-  const graph = makeGraph({
-    "src/search.ts": ["src/cql.ts"],
-  });
+test("test:selective finding 5: helper in scripts/ re-exporting src is traversed in the import graph", () => {
+  withTempRepo(
+    {
+      "src/cql.ts": "export const value = 42;\n",
+      "src/skill.ts": "export const other = 7;\n",
+      "scripts/helper.ts": "export { value } from '../src/cql.js';\n",
+      "tests/typescript/unit.test.ts":
+        "import { value } from '../../scripts/helper.js';\nconsole.log(value);\n",
+      "tests/typescript/other.test.ts":
+        "import { other } from '../../src/skill.js';\nconsole.log(other);\n",
+    },
+    (repo) => {
+      const graph = buildDependencyGraph(repo);
+      const leafPlan = selectPlan(
+        ["src/cql.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(leafPlan.mode, "selective");
+      assert.deepEqual(leafPlan.tests, ["unit"]);
 
-  const plan = selectPlan(["src/cql.ts"], () => true, graph);
-  assert.equal(plan.mode, "selective");
-  assert.ok(plan.timed.includes("s08-s10-timing"));
-  assert.ok(plan.tests.includes("safety"));
+      const otherPlan = selectPlan(
+        ["src/skill.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(otherPlan.mode, "selective");
+      assert.deepEqual(otherPlan.tests, ["other"]);
+    },
+  );
 });
 
-test("test:selective syntax scanner captures side-effect, re-export, and dynamic imports", () => {
-  const repo = mkdtempSync(join(tmpdir(), "falcon-selective-imports-"));
-  try {
-    mkdirSync(join(repo, "src"), { recursive: true });
-    mkdirSync(join(repo, "tests/typescript"), { recursive: true });
-    writeFileSync(join(repo, "src/search.ts"), "export const s = 1;\n");
-    writeFileSync(join(repo, "src/cql.ts"), "export const c = 1;\n");
-    writeFileSync(join(repo, "src/malquery.ts"), "export const m = 1;\n");
-    writeFileSync(
-      join(repo, "tests/typescript/helper.ts"),
-      'export { c } from "../../src/cql.js";\nexport const helper = () => import("../../src/malquery.js");\n',
-    );
-    writeFileSync(
-      join(repo, "tests/typescript/side-effect-search.test.ts"),
-      [
-        'import { test } from "node:test";',
-        'import "../../src/search.js";',
-        'import { helper } from "./helper.js";',
-        'test("side effect", () => { void helper; });',
-        "",
-      ].join("\n"),
-    );
+test("test:selective finding 6: test importing another test selects both when either the source or base test changes", () => {
+  withTempRepo(
+    {
+      "src/cql.ts": "export const value = 1;\n",
+      "tests/typescript/base.test.ts":
+        "import { value } from '../../src/cql.js';\nexport const baseValue = value;\n",
+      "tests/typescript/derived.test.ts":
+        "import { baseValue } from './base.test.js';\nconsole.log(baseValue);\n",
+    },
+    (repo) => {
+      const graph = buildDependencyGraph(repo);
+      const fromSrc = selectPlan(
+        ["src/cql.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(fromSrc.mode, "selective");
+      assert.deepEqual(fromSrc.tests, ["base", "derived"]);
 
-    const graph = buildDependencyGraph(repo);
-    assert.ok(
-      graph.importsByFile
-        .get("tests/typescript/side-effect-search.test.ts")
-        ?.has("src/search.ts"),
-    );
-    assert.ok(
-      graph.importsByFile.get("tests/typescript/helper.ts")?.has("src/cql.ts"),
-    );
-    assert.ok(
-      graph.importsByFile
-        .get("tests/typescript/helper.ts")
-        ?.has("src/malquery.ts"),
-    );
+      const fromBase = selectPlan(
+        ["tests/typescript/base.test.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(fromBase.mode, "selective");
+      assert.deepEqual(fromBase.tests, ["base", "derived"]);
+    },
+  );
+});
 
-    const searchPlan = selectPlan(["src/search.ts"], () => true, graph);
-    assert.equal(searchPlan.mode, "selective");
-    assert.ok(searchPlan.tests.includes("side-effect-search"));
-  } finally {
-    rmSync(repo, { recursive: true, force: true });
+test("test:selective finding 7: README rename, protected files, packaged docs, referenced docs, and non-md docs/ fall back to full", () => {
+  const graph = buildDependencyGraph(resolve("."));
+  for (const file of [
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs/commands.md",
+    "skills/falcon-axi/SKILL.md",
+    "skills/falcon-axi/references/host-list.md",
+    "docs/fixture.json",
+    "docs/diagram.svg",
+  ]) {
+    const plan = selectPlan([file], () => true, graph);
+    assert.equal(plan.mode, "full", `${file} must not be docs-only`);
   }
-});
 
-test("test:selective handles mixed diffs and deleted source files conservatively", () => {
-  const leafAndDocs = selectPlan(
-    ["src/identity-traffic.ts", "README.md"],
-    () => true,
-  );
-  assert.equal(leafAndDocs.mode, "selective");
-  assert.deepEqual(leafAndDocs.tests, ["identity-traffic-exclusion-remove"]);
-
-  const leafAndShared = selectPlan(
-    ["src/identity-traffic.ts", "src/core.ts"],
-    () => true,
-  );
-  assert.equal(leafAndShared.mode, "full");
-
-  const deletedSource = selectPlan(
-    ["src/identity-traffic.ts", "docs/moved.md"],
-    (file) => file !== "src/identity-traffic.ts",
-  );
-  assert.equal(deletedSource.mode, "full");
-  assert.ok(
-    deletedSource.reasons.some((reason) =>
-      reason.includes("deleted source file: src/identity-traffic.ts"),
-    ),
-  );
-});
-
-test("test:selective discoverChangedFiles disables rename detection so moving src to docs cannot skip build", () => {
-  const repo = mkdtempSync(join(tmpdir(), "falcon-selective-rename-"));
+  const repo = mkdtempSync(join(tmpdir(), "falcon-selective-readme-rename-"));
   try {
     const git = (...args: string[]): void => {
       execFileSync("git", args, { cwd: repo, stdio: "ignore" });
@@ -391,24 +366,24 @@ test("test:selective discoverChangedFiles disables rename detection so moving sr
     git("init", "-b", "main");
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "Test User");
-    mkdirSync(join(repo, "src"), { recursive: true });
     mkdirSync(join(repo, "docs"), { recursive: true });
+    writeFileSync(join(repo, "README.md"), "# Falcon\n");
     writeFileSync(
-      join(repo, "src/identity-traffic.ts"),
-      "export const marker = 'same content across rename';\n",
+      join(repo, "package.json"),
+      JSON.stringify({ name: "@knowttl/falcon-axi", files: ["LICENSE"] }),
     );
     git("add", ".");
     git("commit", "-m", "initial");
-    git("mv", "src/identity-traffic.ts", "docs/moved.md");
+    git("mv", "README.md", "docs/readme-moved.md");
 
     const discovered = discoverChangedFiles("HEAD", repo);
     assert.equal(discovered.fallbackReason, undefined);
-    assert.deepEqual(discovered.files, [
-      "docs/moved.md",
-      "src/identity-traffic.ts",
-    ]);
-    const plan = selectPlan(discovered.files, (file) =>
-      existsSync(join(repo, file)),
+    assert.deepEqual(discovered.files, ["README.md", "docs/readme-moved.md"]);
+    const repoGraph = buildDependencyGraph(repo);
+    const plan = selectPlan(
+      discovered.files,
+      (file) => existsSync(join(repo, file)),
+      repoGraph,
     );
     assert.equal(plan.mode, "full");
   } finally {
@@ -416,14 +391,55 @@ test("test:selective discoverChangedFiles disables rename detection so moving sr
   }
 });
 
-test("test:selective runs directly changed test files and falls back on deleted test files", () => {
-  const direct = selectPlan(["tests/typescript/raw.test.ts"], () => true);
+test("test:selective follows AST imports and ignores comments and string literals", () => {
+  withTempRepo(
+    {
+      "src/leaf.ts": "export const value = 1;\n",
+      "src/other.ts": "export const other = 2;\n",
+      "tests/typescript/string-only.test.ts":
+        "import { other } from '../../src/other.js';\nconst fake = \"import '../../src/leaf.js'; await import(dyn);\";\nconsole.log(other, fake);\n",
+      "tests/typescript/real.test.ts": "export * from '../../src/leaf.js';\n",
+    },
+    (repo) => {
+      const graph = buildDependencyGraph(repo);
+      const plan = selectPlan(
+        ["src/leaf.ts"],
+        (file) => existsSync(join(repo, file)),
+        graph,
+      );
+      assert.equal(plan.mode, "selective");
+      assert.deepEqual(plan.tests, ["real"]);
+    },
+  );
+});
+
+test("test:selective src/cql.ts selects transitive search and golden coverage", () => {
+  const graph = buildDependencyGraph(resolve("."));
+  const plan = selectPlan(["src/cql.ts"], () => true, graph);
+  assert.equal(plan.mode, "selective");
+  assert.ok(plan.tests.includes("s08-s10"));
+  assert.ok(plan.tests.includes("safety"));
+  assert.ok(plan.tests.includes("golden"));
+  assert.ok(plan.timed.includes("s08-s10-timing"));
+  assert.equal(plan.runPackageContract, true);
+});
+
+test("test:selective runs directly changed test files and falls back on deleted test or source files", () => {
+  const graph = buildDependencyGraph(resolve("."));
+  const direct = selectPlan(
+    ["tests/typescript/raw.test.ts"],
+    () => true,
+    graph,
+  );
   assert.equal(direct.mode, "selective");
   assert.deepEqual(direct.tests, ["raw"]);
+  assert.deepEqual(direct.timed, []);
+  assert.equal(direct.runPackageContract, false);
 
   const timed = selectPlan(
     ["tests/typescript/s08-s10-timing.test.ts"],
     () => true,
+    graph,
   );
   assert.equal(timed.mode, "selective");
   assert.deepEqual(timed.tests, []);
@@ -432,62 +448,18 @@ test("test:selective runs directly changed test files and falls back on deleted 
   const primitive = selectPlan(
     ["tests/typescript/native-filesystem.test.ts"],
     () => true,
+    graph,
   );
   assert.equal(primitive.mode, "selective");
   assert.equal(primitive.runPrimitiveProbe, true);
 
-  const deleted = selectPlan(["tests/typescript/raw.test.ts"], () => false);
-  assert.equal(deleted.mode, "full");
-});
+  const deletedTest = selectPlan(
+    ["tests/typescript/raw.test.ts"],
+    () => false,
+    graph,
+  );
+  assert.equal(deletedTest.mode, "full");
 
-test("test:selective accounts for every src file and audits every harness test digest", () => {
-  const root = resolve(".");
-  const srcFiles = walkFiles(join(root, "src"), root);
-  for (const file of srcFiles) {
-    const inShared = SHARED_FALLBACK_FILES.has(file);
-    const inLeaf = LEAF_SOURCE_FILES.has(file);
-    assert.ok(
-      inShared !== inLeaf,
-      `${file} must be in exactly one of SHARED_FALLBACK_FILES or LEAF_SOURCE_FILES`,
-    );
-  }
-  for (const [name, entry] of Object.entries(HARNESS_TEST_COVERAGE)) {
-    const testPath = join(root, "tests/typescript", `${name}.test.ts`);
-    assert.ok(
-      existsSync(testPath),
-      `HARNESS_TEST_COVERAGE references missing test file ${testPath}`,
-    );
-    for (const source of entry.sources) {
-      assert.ok(
-        LEAF_SOURCE_FILES.has(source),
-        `HARNESS_TEST_COVERAGE[${name}] references non-leaf source ${source}`,
-      );
-    }
-  }
-  const graph = buildDependencyGraph(root);
-  for (const testFile of graph.testFiles) {
-    const imports = graph.importsByFile.get(testFile);
-    if (imports?.has("tests/typescript/harness.ts")) {
-      const name = testFile
-        .replace(/^tests\/typescript\//, "")
-        .replace(/\.test\.ts$/, "");
-      assert.ok(
-        Object.hasOwn(HARNESS_TEST_COVERAGE, name),
-        `${testFile} imports harness.ts and must be accounted for in HARNESS_TEST_COVERAGE`,
-      );
-      assert.equal(
-        graph.digests.get(testFile),
-        HARNESS_TEST_COVERAGE[name]!.sha256,
-        `${testFile} digest changed and must be re-audited in HARNESS_TEST_COVERAGE`,
-      );
-    }
-  }
-  for (const leaf of LEAF_SOURCE_FILES) {
-    const plan = selectPlan([leaf], () => true, graph);
-    assert.equal(plan.mode, "selective", `expected selective plan for ${leaf}`);
-    assert.ok(
-      plan.tests.length > 0 || plan.timed.length > 0 || plan.runPrimitiveProbe,
-      `${leaf} must select at least one test`,
-    );
-  }
+  const deletedSrc = selectPlan(["src/cql.ts"], () => false, graph);
+  assert.equal(deletedSrc.mode, "full");
 });

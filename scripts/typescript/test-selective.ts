@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
 import type { SpawnSyncReturns } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
@@ -8,22 +7,17 @@ import {
   readFileSync,
   rmSync,
 } from "node:fs";
+import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-export const DOCS_ONLY_FILES = new Set<string>([
-  "AGENTS.md",
+export const NEVER_DOCS_ONLY_FILES = new Set<string>([
   "CHANGELOG.md",
-  "CLAUDE.md",
-  "CONTRIBUTING.md",
   "LICENSE",
   "README.md",
-  "SECURITY.md",
 ]);
-
-export const GENERATED_DOCS_FILES = new Set<string>(["docs/commands.md"]);
 
 export const SHARED_FALLBACK_FILES = new Set<string>([
   "artium-invocations.json",
@@ -73,201 +67,60 @@ export const SHARED_FALLBACK_PREFIXES: readonly string[] = [
   "tests/support/",
 ];
 
-export const LEAF_SOURCE_FILES = new Set<string>([
-  "src/cql.ts",
-  "src/exposure.ts",
-  "src/hook.ts",
-  "src/identity-rule.ts",
-  "src/identity-traffic.ts",
-  "src/identity.ts",
-  "src/inspection.ts",
-  "src/inventory.ts",
-  "src/investigation.ts",
-  "src/malquery.ts",
-  "src/raw.ts",
-  "src/rtr-filesystem.ts",
-  "src/rtr.ts",
-  "src/search.ts",
-  "src/setup.ts",
-  "src/skill.ts",
-  "src/transport/documents.json",
-  "src/transport/policy-rule.ts",
-  "src/transport/raw-authority.ts",
-  "src/transport/search-authority.ts",
-  "src/transport/traffic-exclusion.ts",
-  "src/windows-acl.ts",
+const IGNORED_DIRS = new Set<string>([
+  ".git",
+  ".typescript-build",
+  "node_modules",
 ]);
 
-export interface HarnessCoverageEntry {
-  sha256: string;
-  sources: readonly string[];
-  inputDirs?: readonly string[];
-}
+const CODE_FILE_RE = /\.(?:ts|js|mts|cts)$/;
+const TEST_FILE_RE = /\.test\.(?:ts|js|mts|cts)$/;
+const DIRECT_TS_TEST_RE = /^tests\/typescript\/([^/]+)\.test\.ts$/;
+const BUILTIN_SET = new Set<string>(
+  builtinModules.flatMap((name) => [name, name.replace(/^node:/, "")]),
+);
+const BLACK_BOX_BUILTINS = new Set<string>(["child_process", "worker_threads"]);
+const BLACK_BOX_MODULES = new Set<string>([
+  "tests/typescript/harness.ts",
+  "tests/typescript/install-packed.ts",
+]);
 
-export const HARNESS_TEST_COVERAGE: Readonly<
-  Record<string, HarnessCoverageEntry>
-> = {
-  golden: {
-    sha256: "55ae98a5f185b7d9cc562f380c8136d5beac451437c4bd1dd0920bcfb0175ac9",
-    inputDirs: ["tests/golden/scenarios"],
-    sources: [
-      "src/cql.ts",
-      "src/exposure.ts",
-      "src/identity.ts",
-      "src/inspection.ts",
-      "src/inventory.ts",
-      "src/investigation.ts",
-      "src/malquery.ts",
-      "src/rtr.ts",
-      "src/search.ts",
-      "src/setup.ts",
-      "src/transport/documents.json",
-      "src/transport/search-authority.ts",
-    ],
-  },
-  "identity-rule-create": {
-    sha256: "aa686b53b8e2d42beda175a6c6e551531b189ad13c213ee9d0697f458084c131",
-    sources: [
-      "src/identity-rule.ts",
-      "src/raw.ts",
-      "src/transport/policy-rule.ts",
-    ],
-  },
-  "identity-rule-delete": {
-    sha256: "e91397260bbea3dd6421c8bc7d72ef108c0c3c5fca8aa3a83cc3c4ce9cce91a7",
-    sources: [
-      "src/identity-rule.ts",
-      "src/raw.ts",
-      "src/transport/policy-rule.ts",
-    ],
-  },
-  "identity-sensor-aggregate": {
-    sha256: "156e4901b6df8dc128afff477227350f52db87ec4356cbb2dcd992854ea2aae5",
-    sources: ["src/inventory.ts"],
-  },
-  "identity-traffic-exclusion-remove": {
-    sha256: "da2bbc800585fb6cae6045e9fc89324786053583e80b9cf0bbccc254558e87c3",
-    sources: [
-      "src/identity-traffic.ts",
-      "src/raw.ts",
-      "src/transport/traffic-exclusion.ts",
-    ],
-  },
-  netns: {
-    sha256: "9a0e9658c0e0be738353b5d2520d386b2592bf26d9f991d9a382793797d597ee",
-    sources: [],
-  },
-  raw: {
-    sha256: "b90cee71132d4eb48a09f41c2bd26d4b3d966bd59517b63c27855e73d142b50b",
-    sources: [
-      "src/raw.ts",
-      "src/rtr-filesystem.ts",
-      "src/transport/raw-authority.ts",
-    ],
-  },
-  s01: {
-    sha256: "66842cc4083407dae9f79c616c821c894bf57f1fbc5720ade1212f7985250d49",
-    sources: ["src/windows-acl.ts"],
-  },
-  "s01-timing": {
-    sha256: "8966a4420fd51bf779a596cd9616cc716680ecdc998025cf0499275936f8a7d5",
-    sources: [],
-  },
-  "s02-s03": {
-    sha256: "6f428ff929637d102b84662cf31bc10a23dffb61ec797629d5b838ad28ec0cc8",
-    sources: ["src/investigation.ts"],
-  },
-  "s04-s05": {
-    sha256: "8c4cade7025721a24b8a35ef1e9234bb69921cef73ad269a7a6af4a82f81fe58",
-    sources: ["src/exposure.ts", "src/inventory.ts"],
-  },
-  "s06-s07": {
-    sha256: "a66c9e02575f1f866e564de2f4432639609e2d1cdf1a3284b213c52eccd29485",
-    sources: ["src/inspection.ts"],
-  },
-  "s08-s10": {
-    sha256: "54061d4c48ade732b9d04d443cfddd63240ff9760242e5ec588968fd4600a216",
-    sources: [
-      "src/cql.ts",
-      "src/identity.ts",
-      "src/malquery.ts",
-      "src/search.ts",
-      "src/transport/documents.json",
-      "src/transport/search-authority.ts",
-    ],
-  },
-  "s08-s10-timing": {
-    sha256: "1dff9ceae93190bdcb6cc8da9daae8b14482d55e8814bf25685d699384926ced",
-    sources: [
-      "src/identity.ts",
-      "src/search.ts",
-      "src/transport/search-authority.ts",
-    ],
-  },
-  s11: {
-    sha256: "bd3041b5bff2ec02e584248d57cc7df57f032e86a2ccc33b97f7efee8172ff63",
-    sources: ["src/rtr.ts", "src/rtr-filesystem.ts"],
-  },
-  "s11-artium": {
-    sha256: "94e7a3030692ee784d12f7c39075f29a2f2c44e9b944f845d4c164c46830843c",
-    sources: [],
-  },
-  s12: {
-    sha256: "a9879a4f9ac57a8862be6f8ddb4c202e940f2891f751cd078b39b2bb589d89e1",
-    sources: ["src/hook.ts", "src/setup.ts"],
-  },
-  s13: {
-    sha256: "01a694857912caedadec7228ee30614d4f5fdcd442138343b2d25f597efb2b67",
-    sources: ["src/skill.ts"],
-  },
-  "s13-artium": {
-    sha256: "c94985f0898de2ab2d06273e6ec783ec0db04eb7a548c9de6b4338a15c33a89e",
-    sources: [],
-  },
-  safety: {
-    sha256: "97dc98579e9afbb058c3e4f6e1524829e13f43c337ab595a4efd394a88a0a60e",
-    sources: ["src/search.ts", "src/windows-acl.ts"],
-  },
-};
+export interface PackageMeta {
+  packageName: string | undefined;
+  externalPackages: ReadonlySet<string>;
+  packagedFiles: readonly string[];
+}
 
 export interface DependencyGraph {
   importsByFile: ReadonlyMap<string, ReadonlySet<string>>;
   importedBy: ReadonlyMap<string, ReadonlySet<string>>;
-  testFiles: readonly string[];
-  digests: ReadonlyMap<string, string>;
+  builtinsByFile: ReadonlyMap<string, ReadonlySet<string>>;
+  unresolvedByFile: ReadonlyMap<string, readonly string[]>;
+  testFiles: ReadonlySet<string>;
+  unreachableTestFiles: readonly string[];
+  blackBoxTests: ReadonlySet<string>;
+  referencedDocs: ReadonlySet<string>;
+  packagedFiles: readonly string[];
 }
 
 export interface SelectivePlan {
-  mode: "none" | "docs-only" | "docs-check" | "selective" | "full";
+  mode: "none" | "docs-only" | "selective" | "full";
   reasons: string[];
   tests: string[];
   timed: string[];
   runPrimitiveProbe: boolean;
   runArchitectureCheck: boolean;
   runGenerateCheck: boolean;
+  runPackageContract: boolean;
   runSelfTest: boolean;
 }
 
 function normalizePath(filePath: string): string {
-  return filePath.replaceAll("\\", "/").replace(/^\.\//, "");
-}
-
-function isDocsOnlyPath(filePath: string): boolean {
-  if (DOCS_ONLY_FILES.has(filePath)) return true;
-  if (filePath.startsWith("docs/") && !GENERATED_DOCS_FILES.has(filePath))
-    return true;
-  return false;
-}
-
-function isGeneratedDocsPath(filePath: string): boolean {
-  return (
-    GENERATED_DOCS_FILES.has(filePath) ||
-    filePath.startsWith("skills/falcon-axi/")
-  );
+  return filePath.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/$/, "");
 }
 
 function isDirectTestFile(filePath: string): string | undefined {
-  const match = /^tests\/typescript\/([^/]+)\.test\.ts$/.exec(filePath);
+  const match = DIRECT_TS_TEST_RE.exec(filePath);
   return match?.[1];
 }
 
@@ -277,186 +130,489 @@ function isTestHelperFile(filePath: string): boolean {
   );
 }
 
-function walkRepoFiles(directory: string, root: string): string[] {
-  if (!existsSync(directory)) return [];
-  const results: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const full = join(directory, entry.name);
-    if (entry.isDirectory()) results.push(...walkRepoFiles(full, root));
-    else results.push(normalizePath(relative(root, full)));
-  }
-  return results.sort();
+function isSpecialNativeOnlyTest(name: string): boolean {
+  return name === "netns" || name.endsWith("-artium");
 }
 
-function extractRelativeSpecifiers(source: string): string[] {
-  const info = ts.preProcessFile(source, true, true);
-  return info.importedFiles
-    .map((entry) => entry.fileName)
-    .filter((specifier) => specifier.startsWith("."));
-}
-
-function computeHarnessDigest(
-  root: string,
-  file: string,
-  rawBytes: Buffer,
-  inputDirs?: readonly string[],
-): string {
-  if (!inputDirs || inputDirs.length === 0) {
-    return createHash("sha256").update(rawBytes).digest("hex");
-  }
-  const hash = createHash("sha256");
-  hash.update(file);
-  hash.update("\0");
-  hash.update(String(rawBytes.length));
-  hash.update("\0");
-  hash.update(rawBytes);
-  for (const dir of [...inputDirs].sort()) {
-    hash.update("\0dir:");
-    hash.update(dir);
-    for (const inputFile of walkRepoFiles(join(root, dir), root)) {
-      const bytes = readFileSync(join(root, inputFile));
-      hash.update("\0file:");
-      hash.update(inputFile);
-      hash.update("\0");
-      hash.update(String(bytes.length));
-      hash.update("\0");
-      hash.update(bytes);
-    }
-  }
-  return hash.digest("hex");
-}
-
-function resolveImportTarget(
-  fromFile: string,
-  specifier: string,
-  root: string,
-): string {
-  const raw = normalizePath(
-    relative(root, resolve(root, dirname(fromFile), specifier)),
-  );
-  if (raw.endsWith(".js")) {
-    const tsCandidate = `${raw.slice(0, -3)}.ts`;
-    if (existsSync(join(root, tsCandidate))) return tsCandidate;
-  }
-  return raw;
-}
-
-export function buildDependencyGraph(root: string): DependencyGraph {
-  const srcFiles = walkRepoFiles(join(root, "src"), root).filter((file) =>
-    file.endsWith(".ts"),
-  );
-  const tsTestDirFiles = walkRepoFiles(
-    join(root, "tests/typescript"),
-    root,
-  ).filter((file) => file.endsWith(".ts"));
-  const allFiles = [...srcFiles, ...tsTestDirFiles];
-  const importsByFile = new Map<string, Set<string>>();
-  const importedBy = new Map<string, Set<string>>();
-  const digests = new Map<string, string>();
-
-  for (const file of allFiles) {
-    const rawBytes = readFileSync(join(root, file));
-    const testName = isDirectTestFile(file);
-    const inputDirs =
-      testName && Object.hasOwn(HARNESS_TEST_COVERAGE, testName)
-        ? HARNESS_TEST_COVERAGE[testName]!.inputDirs
-        : undefined;
-    digests.set(file, computeHarnessDigest(root, file, rawBytes, inputDirs));
-    const content = rawBytes.toString("utf8");
-    const imports = new Set<string>();
-    for (const specifier of extractRelativeSpecifiers(content)) {
-      const target = resolveImportTarget(file, specifier, root);
-      imports.add(target);
-      let reverse = importedBy.get(target);
-      if (!reverse) {
-        reverse = new Set<string>();
-        importedBy.set(target, reverse);
-      }
-      reverse.add(file);
-    }
-    importsByFile.set(file, imports);
-  }
-
-  const testFiles = tsTestDirFiles.filter(
-    (file) => isDirectTestFile(file) !== undefined,
-  );
-  return { importsByFile, importedBy, testFiles, digests };
-}
-
-function collectDependentTests(
-  sourceFile: string,
-  graph: DependencyGraph,
-): string[] {
-  const tests = new Set<string>();
-  const visited = new Set<string>([sourceFile]);
-  const queue: string[] = [sourceFile];
-
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    for (const harnessTest of collectHarnessTestsForSource(current)) {
-      tests.add(harnessTest);
-    }
-    const dependents = graph.importedBy.get(current);
-    if (!dependents) continue;
-    for (const dependent of dependents) {
-      if (visited.has(dependent)) continue;
-      if (dependent === "tests/typescript/harness.ts") continue;
-      visited.add(dependent);
-      const testName = isDirectTestFile(dependent);
-      if (testName) {
-        tests.add(testName);
-        continue;
-      }
-      queue.push(dependent);
-    }
-  }
-  return [...tests].sort();
-}
-
-function collectHarnessTestsForSource(sourceFile: string): string[] {
-  const matched: string[] = [];
-  for (const [name, entry] of Object.entries(HARNESS_TEST_COVERAGE)) {
-    if (entry.sources.includes(sourceFile)) matched.push(name);
-  }
-  return matched.sort();
-}
-
-function testUsesHarness(testFile: string, graph: DependencyGraph): boolean {
-  const visited = new Set<string>([testFile]);
-  const queue: string[] = [testFile];
-  while (queue.length > 0) {
-    const current = queue.shift()!;
-    const imports = graph.importsByFile.get(current);
-    if (!imports) continue;
-    for (const target of imports) {
-      if (target === "tests/typescript/harness.ts") return true;
-      if (visited.has(target)) continue;
-      if (!target.startsWith("tests/typescript/")) continue;
-      visited.add(target);
-      queue.push(target);
-    }
+function isPackagedPath(
+  filePath: string,
+  packagedFiles: readonly string[],
+): boolean {
+  for (const entry of packagedFiles) {
+    if (filePath === entry || filePath.startsWith(`${entry}/`)) return true;
   }
   return false;
 }
 
-function findUncertainHarnessTests(graph: DependencyGraph): string[] {
-  const problems: string[] = [];
-  for (const testFile of graph.testFiles) {
-    if (!testUsesHarness(testFile, graph)) continue;
-    const name = isDirectTestFile(testFile);
-    if (!name || !Object.hasOwn(HARNESS_TEST_COVERAGE, name)) {
-      problems.push(`unmapped harness test: ${testFile}`);
-      continue;
-    }
-    const expected = HARNESS_TEST_COVERAGE[name]!.sha256;
-    const actual = graph.digests.get(testFile);
-    if (actual !== expected) {
-      problems.push(
-        `modified harness test with unaudited dependencies: ${testFile}`,
-      );
+function readPackageMeta(root: string): PackageMeta {
+  const pkgPath = join(root, "package.json");
+  if (!existsSync(pkgPath)) {
+    return {
+      packageName: undefined,
+      externalPackages: new Set<string>(),
+      packagedFiles: [],
+    };
+  }
+  const raw = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+    name?: unknown;
+    files?: unknown;
+    dependencies?: Record<string, unknown>;
+    devDependencies?: Record<string, unknown>;
+    optionalDependencies?: Record<string, unknown>;
+    peerDependencies?: Record<string, unknown>;
+  };
+  const externalPackages = new Set<string>();
+  for (const group of [
+    raw.dependencies,
+    raw.devDependencies,
+    raw.optionalDependencies,
+    raw.peerDependencies,
+  ]) {
+    if (group && typeof group === "object") {
+      for (const name of Object.keys(group)) externalPackages.add(name);
     }
   }
-  return problems.sort();
+  const packagedFiles = Array.isArray(raw.files)
+    ? raw.files
+        .filter((entry): entry is string => typeof entry === "string")
+        .map(normalizePath)
+        .filter(Boolean)
+    : [];
+  return {
+    packageName: typeof raw.name === "string" ? raw.name : undefined,
+    externalPackages,
+    packagedFiles,
+  };
+}
+
+function walkRepoFiles(directory: string, root: string): string[] {
+  if (!existsSync(directory)) return [];
+  const results: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (IGNORED_DIRS.has(entry.name)) continue;
+      results.push(...walkRepoFiles(join(directory, entry.name), root));
+    } else {
+      results.push(normalizePath(relative(root, join(directory, entry.name))));
+    }
+  }
+  return results.sort();
+}
+
+function extractPackageRoot(specifier: string): string {
+  const parts = specifier.split("/");
+  if (specifier.startsWith("@") && parts.length >= 2) {
+    return `${parts[0]}/${parts[1]}`;
+  }
+  return parts[0] ?? specifier;
+}
+
+type ResolvedSpecifier =
+  | { kind: "file"; target: string }
+  | { kind: "builtin"; name: string }
+  | { kind: "external"; name: string }
+  | { kind: "unresolved"; reason: string };
+
+function resolveSpecifier(
+  fromFile: string,
+  specifier: string,
+  root: string,
+  allRepoFiles: ReadonlySet<string>,
+  pkgMeta: PackageMeta,
+): ResolvedSpecifier {
+  if (specifier.startsWith("#")) {
+    return { kind: "unresolved", reason: `package import alias: ${specifier}` };
+  }
+  if (specifier.includes("?") || specifier.includes("#")) {
+    return {
+      kind: "unresolved",
+      reason: `specifier with query or hash suffix: ${specifier}`,
+    };
+  }
+  if (specifier.startsWith("node:")) {
+    const builtin = specifier.slice("node:".length);
+    if (BUILTIN_SET.has(builtin)) {
+      return { kind: "builtin", name: builtin };
+    }
+    return { kind: "unresolved", reason: `unknown node builtin: ${specifier}` };
+  }
+  if (specifier.startsWith("/")) {
+    return { kind: "unresolved", reason: `absolute specifier: ${specifier}` };
+  }
+  if (specifier.startsWith(".")) {
+    const rel = normalizePath(
+      relative(root, resolve(root, dirname(fromFile), specifier)),
+    );
+    if (rel === "" || rel === ".." || rel.startsWith("../")) {
+      return {
+        kind: "unresolved",
+        reason: `specifier escapes repo: ${specifier}`,
+      };
+    }
+    const candidates = new Set<string>();
+    if (allRepoFiles.has(rel)) candidates.add(rel);
+    if (rel.endsWith(".js")) {
+      const tsCandidate = `${rel.slice(0, -3)}.ts`;
+      if (allRepoFiles.has(tsCandidate)) candidates.add(tsCandidate);
+      const tsxCandidate = `${rel.slice(0, -3)}.tsx`;
+      if (allRepoFiles.has(tsxCandidate)) candidates.add(tsxCandidate);
+    } else if (rel.endsWith(".mjs")) {
+      const mtsCandidate = `${rel.slice(0, -4)}.mts`;
+      if (allRepoFiles.has(mtsCandidate)) candidates.add(mtsCandidate);
+    } else if (rel.endsWith(".cjs")) {
+      const ctsCandidate = `${rel.slice(0, -4)}.cts`;
+      if (allRepoFiles.has(ctsCandidate)) candidates.add(ctsCandidate);
+    } else if (rel.endsWith(".jsx")) {
+      const tsxCandidate = `${rel.slice(0, -4)}.tsx`;
+      if (allRepoFiles.has(tsxCandidate)) candidates.add(tsxCandidate);
+    }
+    if (candidates.size === 1) {
+      return { kind: "file", target: [...candidates][0]! };
+    }
+    if (candidates.size > 1) {
+      return {
+        kind: "unresolved",
+        reason: `ambiguous relative specifier: ${specifier}`,
+      };
+    }
+    return {
+      kind: "unresolved",
+      reason: `unresolvable relative specifier: ${specifier}`,
+    };
+  }
+  if (
+    pkgMeta.packageName &&
+    (specifier === pkgMeta.packageName ||
+      specifier.startsWith(`${pkgMeta.packageName}/`))
+  ) {
+    return {
+      kind: "unresolved",
+      reason: `package self-reference: ${specifier}`,
+    };
+  }
+  if (BUILTIN_SET.has(specifier)) {
+    return { kind: "builtin", name: specifier };
+  }
+  const pkgRoot = extractPackageRoot(specifier);
+  if (pkgMeta.externalPackages.has(pkgRoot)) {
+    return { kind: "external", name: pkgRoot };
+  }
+  return {
+    kind: "unresolved",
+    reason: `unresolvable bare specifier: ${specifier}`,
+  };
+}
+
+interface ParsedFileInfo {
+  imports: Set<string>;
+  builtins: Set<string>;
+  unresolved: string[];
+  referencedDocs: Set<string>;
+}
+
+function analyzeFile(
+  file: string,
+  source: string,
+  root: string,
+  allRepoFiles: ReadonlySet<string>,
+  pkgMeta: PackageMeta,
+  collectDocs: boolean,
+): ParsedFileInfo {
+  const imports = new Set<string>();
+  const builtins = new Set<string>();
+  const unresolved: string[] = [];
+  const referencedDocs = new Set<string>();
+  const sourceFile = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+
+  const recordSpecifier = (specifier: string): void => {
+    const resolved = resolveSpecifier(
+      file,
+      specifier,
+      root,
+      allRepoFiles,
+      pkgMeta,
+    );
+    if (resolved.kind === "file") imports.add(resolved.target);
+    else if (resolved.kind === "builtin") builtins.add(resolved.name);
+    else if (resolved.kind === "unresolved") unresolved.push(resolved.reason);
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (
+      collectDocs &&
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    ) {
+      const normalized = normalizePath(node.text);
+      if (
+        normalized.endsWith(".md") &&
+        !normalized.startsWith("http://") &&
+        !normalized.startsWith("https://")
+      ) {
+        referencedDocs.add(normalized);
+      }
+    }
+
+    if (ts.isImportDeclaration(node)) {
+      if (ts.isStringLiteralLike(node.moduleSpecifier)) {
+        const spec = node.moduleSpecifier.text;
+        recordSpecifier(spec);
+        if (spec === "node:module" || spec === "module") {
+          const bindings = node.importClause?.namedBindings;
+          if (bindings && ts.isNamedImports(bindings)) {
+            for (const element of bindings.elements) {
+              const imported = (element.propertyName ?? element.name).text;
+              if (imported === "createRequire") {
+                unresolved.push(`createRequire import from ${spec}`);
+              }
+            }
+          }
+        }
+      } else {
+        unresolved.push("non-literal import specifier");
+      }
+    } else if (ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) {
+        if (ts.isStringLiteralLike(node.moduleSpecifier)) {
+          recordSpecifier(node.moduleSpecifier.text);
+        } else {
+          unresolved.push("non-literal export specifier");
+        }
+      }
+    } else if (ts.isImportEqualsDeclaration(node)) {
+      if (ts.isExternalModuleReference(node.moduleReference)) {
+        const expr = node.moduleReference.expression;
+        if (ts.isStringLiteralLike(expr)) {
+          recordSpecifier(expr.text);
+        } else {
+          unresolved.push("non-literal import equals specifier");
+        }
+      }
+    } else if (ts.isImportTypeNode(node)) {
+      if (
+        ts.isLiteralTypeNode(node.argument) &&
+        ts.isStringLiteral(node.argument.literal)
+      ) {
+        recordSpecifier(node.argument.literal.text);
+      } else {
+        unresolved.push("non-literal import type specifier");
+      }
+    } else if (ts.isCallExpression(node)) {
+      const expr = node.expression;
+      if (expr.kind === ts.SyntaxKind.ImportKeyword) {
+        if (
+          node.arguments.length >= 1 &&
+          ts.isStringLiteralLike(node.arguments[0]!)
+        ) {
+          recordSpecifier(node.arguments[0]!.text);
+        } else {
+          unresolved.push("non-literal dynamic import");
+        }
+      } else if (ts.isIdentifier(expr) && expr.text === "require") {
+        if (
+          node.arguments.length >= 1 &&
+          ts.isStringLiteralLike(node.arguments[0]!)
+        ) {
+          recordSpecifier(node.arguments[0]!.text);
+        } else {
+          unresolved.push("non-literal require");
+        }
+      } else if (
+        ts.isPropertyAccessExpression(expr) &&
+        expr.name.text === "resolve" &&
+        ts.isIdentifier(expr.expression) &&
+        expr.expression.text === "require"
+      ) {
+        if (
+          node.arguments.length >= 1 &&
+          ts.isStringLiteralLike(node.arguments[0]!)
+        ) {
+          recordSpecifier(node.arguments[0]!.text);
+        } else {
+          unresolved.push("non-literal require.resolve");
+        }
+      } else if (
+        (ts.isIdentifier(expr) && expr.text === "createRequire") ||
+        (ts.isPropertyAccessExpression(expr) &&
+          expr.name.text === "createRequire") ||
+        (ts.isElementAccessExpression(expr) &&
+          ts.isStringLiteralLike(expr.argumentExpression) &&
+          expr.argumentExpression.text === "createRequire")
+      ) {
+        unresolved.push("createRequire call");
+      }
+    } else if (
+      ts.isBindingElement(node) &&
+      ts.isObjectBindingPattern(node.parent)
+    ) {
+      const key = node.propertyName ?? node.name;
+      if (
+        (ts.isIdentifier(key) || ts.isStringLiteralLike(key)) &&
+        key.text === "createRequire"
+      ) {
+        unresolved.push("createRequire destructuring");
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return { imports, builtins, unresolved, referencedDocs };
+}
+
+function classifyBlackBoxTests(
+  testFiles: ReadonlySet<string>,
+  importsByFile: ReadonlyMap<string, ReadonlySet<string>>,
+  builtinsByFile: ReadonlyMap<string, ReadonlySet<string>>,
+): Set<string> {
+  const blackBox = new Set<string>();
+  for (const testFile of testFiles) {
+    const directName = isDirectTestFile(testFile);
+    if (!directName || isSpecialNativeOnlyTest(directName)) continue;
+    let reachesSrc = false;
+    let usesProcessOrHarness = false;
+    const visited = new Set<string>([testFile]);
+    const queue = [testFile];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      if (current.startsWith("src/")) reachesSrc = true;
+      if (BLACK_BOX_MODULES.has(current)) usesProcessOrHarness = true;
+      const builtins = builtinsByFile.get(current);
+      if (builtins) {
+        for (const builtin of builtins) {
+          if (BLACK_BOX_BUILTINS.has(builtin)) usesProcessOrHarness = true;
+        }
+      }
+      const deps = importsByFile.get(current);
+      if (!deps) continue;
+      for (const dep of deps) {
+        if (!visited.has(dep)) {
+          visited.add(dep);
+          queue.push(dep);
+        }
+      }
+    }
+    if (usesProcessOrHarness || !reachesSrc) {
+      blackBox.add(directName);
+    }
+  }
+  return blackBox;
+}
+
+export function buildDependencyGraph(root: string): DependencyGraph {
+  const pkgMeta = readPackageMeta(root);
+  const allFilesList = walkRepoFiles(root, root);
+  const allRepoFiles = new Set<string>(allFilesList);
+  const codeFiles = allFilesList.filter((file) => CODE_FILE_RE.test(file));
+  const testFiles = new Set<string>(
+    allFilesList.filter((file) => TEST_FILE_RE.test(file)),
+  );
+  const unreachableTestFiles = [...testFiles]
+    .filter((file) => !DIRECT_TS_TEST_RE.test(file))
+    .sort();
+
+  const importsByFile = new Map<string, Set<string>>();
+  const importedBy = new Map<string, Set<string>>();
+  const builtinsByFile = new Map<string, Set<string>>();
+  const unresolvedByFile = new Map<string, string[]>();
+  const referencedDocs = new Set<string>();
+
+  for (const file of codeFiles) {
+    const source = readFileSync(join(root, file), "utf8");
+    const collectDocs =
+      (file.startsWith("scripts/") || file.startsWith("tests/typescript/")) &&
+      file !== "scripts/typescript/test-selective.ts" &&
+      file !== "tests/typescript/test-selective.test.ts";
+    const info = analyzeFile(
+      file,
+      source,
+      root,
+      allRepoFiles,
+      pkgMeta,
+      collectDocs,
+    );
+    importsByFile.set(file, info.imports);
+    builtinsByFile.set(file, info.builtins);
+    if (info.unresolved.length > 0) {
+      unresolvedByFile.set(file, [...new Set(info.unresolved)].sort());
+    }
+    for (const doc of info.referencedDocs) referencedDocs.add(doc);
+    for (const target of info.imports) {
+      let dependents = importedBy.get(target);
+      if (!dependents) {
+        dependents = new Set<string>();
+        importedBy.set(target, dependents);
+      }
+      dependents.add(file);
+    }
+  }
+
+  const blackBoxTests = classifyBlackBoxTests(
+    testFiles,
+    importsByFile,
+    builtinsByFile,
+  );
+
+  return {
+    importsByFile,
+    importedBy,
+    builtinsByFile,
+    unresolvedByFile,
+    testFiles,
+    unreachableTestFiles,
+    blackBoxTests,
+    referencedDocs,
+    packagedFiles: pkgMeta.packagedFiles,
+  };
+}
+
+function walkReverseDependents(
+  startFile: string,
+  graph: DependencyGraph,
+): {
+  visited: Set<string>;
+  tests: Set<string>;
+  unresolved: string[];
+  specialTests: string[];
+} {
+  const visited = new Set<string>([startFile]);
+  const queue = [startFile];
+  const tests = new Set<string>();
+  const unresolved: string[] = [];
+  const specialTests: string[] = [];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const problems = graph.unresolvedByFile.get(current);
+    if (problems) {
+      for (const problem of problems) {
+        unresolved.push(`${current}: ${problem}`);
+      }
+    }
+    if (graph.testFiles.has(current)) {
+      const direct = isDirectTestFile(current);
+      if (!direct || isSpecialNativeOnlyTest(direct)) {
+        specialTests.push(current);
+      } else {
+        tests.add(direct);
+      }
+    }
+    const parents = graph.importedBy.get(current);
+    if (!parents) continue;
+    for (const parent of parents) {
+      if (!visited.has(parent)) {
+        visited.add(parent);
+        queue.push(parent);
+      }
+    }
+  }
+
+  return { visited, tests, unresolved, specialTests };
 }
 
 export function selectPlan(
@@ -474,6 +630,7 @@ export function selectPlan(
       runPrimitiveProbe: false,
       runArchitectureCheck: false,
       runGenerateCheck: false,
+      runPackageContract: false,
       runSelfTest: false,
     };
   }
@@ -483,16 +640,21 @@ export function selectPlan(
   let runPrimitiveProbe = false;
   let runArchitectureCheck = false;
   let runGenerateCheck = false;
-  let runSelfTest = false;
+  let runPackageContract = false;
   let sawCode = false;
-  let sawGeneratedDocs = false;
-  let sawLeafSource = false;
+
+  if (graph && graph.unreachableTestFiles.length > 0) {
+    for (const file of graph.unreachableTestFiles) {
+      fallbackReasons.push(`unreachable test file: ${file}`);
+    }
+  }
+
+  const addSelectedTest = (name: string): void => {
+    if (name === "native-filesystem") runPrimitiveProbe = true;
+    else selected.add(name);
+  };
 
   for (const file of unique) {
-    if (file === "scripts/typescript/test-selective.ts") {
-      runSelfTest = true;
-    }
-
     if (SHARED_FALLBACK_FILES.has(file)) {
       fallbackReasons.push(`shared file: ${file}`);
       continue;
@@ -506,45 +668,60 @@ export function selectPlan(
       continue;
     }
 
+    if (NEVER_DOCS_ONLY_FILES.has(file)) {
+      fallbackReasons.push(`protected file: ${file}`);
+      continue;
+    }
+
+    if (graph && isPackagedPath(file, graph.packagedFiles)) {
+      fallbackReasons.push(`packaged file: ${file}`);
+      continue;
+    }
+
     if (isTestHelperFile(file)) {
       fallbackReasons.push(`test helper: ${file}`);
       continue;
     }
 
-    if (isDocsOnlyPath(file)) {
-      continue;
-    }
-
-    if (isGeneratedDocsPath(file)) {
-      sawGeneratedDocs = true;
-      runGenerateCheck = true;
-      continue;
-    }
-
-    if (file.startsWith("src/") && !fileExists(file)) {
-      fallbackReasons.push(`deleted source file: ${file}`);
-      continue;
-    }
-
-    if (LEAF_SOURCE_FILES.has(file)) {
-      sawCode = true;
-      sawLeafSource = true;
-      runArchitectureCheck = true;
-      if (file === "src/skill.ts") runGenerateCheck = true;
-      const matched = new Set<string>(collectHarnessTestsForSource(file));
-      if (graph) {
-        for (const name of collectDependentTests(file, graph)) {
-          matched.add(name);
-        }
-      }
-      if (matched.size === 0) {
-        fallbackReasons.push(`no mapped or dependent tests for leaf: ${file}`);
+    if (file.endsWith(".md")) {
+      if (
+        graph?.referencedDocs.has(file) ||
+        (!graph && file === "docs/commands.md")
+      ) {
+        fallbackReasons.push(`referenced markdown file: ${file}`);
         continue;
       }
-      for (const name of matched) {
-        if (name === "native-filesystem") runPrimitiveProbe = true;
-        else selected.add(name);
+      continue;
+    }
+
+    if (file.startsWith("docs/")) {
+      fallbackReasons.push(`non-markdown file under docs/: ${file}`);
+      continue;
+    }
+
+    if (file.startsWith("src/")) {
+      if (!fileExists(file)) {
+        fallbackReasons.push(`deleted source file: ${file}`);
+        continue;
       }
+      if (!graph) {
+        fallbackReasons.push(
+          `missing dependency graph for source file: ${file}`,
+        );
+        continue;
+      }
+      sawCode = true;
+      runArchitectureCheck = true;
+      runGenerateCheck = true;
+      runPackageContract = true;
+
+      const walk = walkReverseDependents(file, graph);
+      for (const reason of walk.unresolved) fallbackReasons.push(reason);
+      for (const special of walk.specialTests) {
+        fallbackReasons.push(`dependent special test: ${special}`);
+      }
+      for (const name of walk.tests) addSelectedTest(name);
+      for (const name of graph.blackBoxTests) addSelectedTest(name);
       continue;
     }
 
@@ -555,34 +732,47 @@ export function selectPlan(
         continue;
       }
       sawCode = true;
-      if (directTest === "native-filesystem") runPrimitiveProbe = true;
-      else selected.add(directTest);
+      addSelectedTest(directTest);
+      if (graph) {
+        const walk = walkReverseDependents(file, graph);
+        for (const reason of walk.unresolved) fallbackReasons.push(reason);
+        for (const special of walk.specialTests) {
+          fallbackReasons.push(`dependent special test: ${special}`);
+        }
+        for (const name of walk.tests) addSelectedTest(name);
+      }
       continue;
     }
 
     fallbackReasons.push(`unclassified file: ${file}`);
   }
 
-  if (sawLeafSource && graph) {
-    for (const problem of findUncertainHarnessTests(graph)) {
-      fallbackReasons.push(problem);
+  if (sawCode && graph) {
+    for (const testFile of [...graph.testFiles].sort()) {
+      const problems = graph.unresolvedByFile.get(testFile);
+      if (problems) {
+        for (const problem of problems) {
+          fallbackReasons.push(`${testFile}: ${problem}`);
+        }
+      }
     }
   }
 
   if (fallbackReasons.length > 0) {
     return {
       mode: "full",
-      reasons: fallbackReasons,
+      reasons: [...new Set(fallbackReasons)],
       tests: [],
       timed: [],
       runPrimitiveProbe: false,
       runArchitectureCheck: false,
       runGenerateCheck: false,
-      runSelfTest,
+      runPackageContract: false,
+      runSelfTest: true,
     };
   }
 
-  if (!sawCode && !sawGeneratedDocs) {
+  if (!sawCode) {
     return {
       mode: "docs-only",
       reasons: unique.map((file) => `docs: ${file}`),
@@ -591,19 +781,7 @@ export function selectPlan(
       runPrimitiveProbe: false,
       runArchitectureCheck: false,
       runGenerateCheck: false,
-      runSelfTest: false,
-    };
-  }
-
-  if (!sawCode && sawGeneratedDocs) {
-    return {
-      mode: "docs-check",
-      reasons: unique,
-      tests: [],
-      timed: [],
-      runPrimitiveProbe: false,
-      runArchitectureCheck: false,
-      runGenerateCheck: true,
+      runPackageContract: false,
       runSelfTest: false,
     };
   }
@@ -617,6 +795,7 @@ export function selectPlan(
     runPrimitiveProbe,
     runArchitectureCheck,
     runGenerateCheck,
+    runPackageContract,
     runSelfTest: false,
   };
 }
@@ -786,7 +965,8 @@ function main(): void {
         runPrimitiveProbe: false,
         runArchitectureCheck: false,
         runGenerateCheck: false,
-        runSelfTest: false,
+        runPackageContract: false,
+        runSelfTest: true,
       }
     : selectPlan(
         discovered.files,
@@ -808,38 +988,12 @@ function main(): void {
     return;
   }
 
-  if (plan.mode === "docs-check") {
-    console.log(
-      `test:selective: generated docs diff (${plan.reasons.join(", ")}); running lightweight generate --check only`,
-    );
-    if (dryRun) return;
-    const generateJs = join(
-      root,
-      ".typescript-build/scripts/typescript/generate.js",
-    );
-    const parserJs = join(root, ".typescript-build/src/parser.js");
-    if (!existsSync(generateJs) || !existsSync(parserJs)) {
-      runChecked("pnpm", ["run", "build"], root);
-    }
-    runChecked(process.execPath, [generateJs, "--check"], root);
-    return;
-  }
-
   if (plan.mode === "full") {
     console.log(
       `test:selective: falling back to full suite (${plan.reasons.join("; ")})`,
     );
     if (dryRun) return;
     runChecked("pnpm", ["run", "verify"], root);
-    if (plan.runSelfTest) {
-      const evidence = mkdtempSync(join(tmpdir(), "falcon-selective-"));
-      try {
-        const deny = compileDenyLauncher(root, evidence);
-        runNodeTests(root, deny, evidence, ["test-selective"], false);
-      } finally {
-        rmSync(evidence, { recursive: true, force: true });
-      }
-    }
     return;
   }
 
@@ -847,6 +1001,7 @@ function main(): void {
     ...plan.tests,
     ...plan.timed,
     ...(plan.runPrimitiveProbe ? ["native-filesystem"] : []),
+    ...(plan.runPackageContract ? ["package-contract"] : []),
   ];
   console.log(
     `test:selective: running selective suite [${summary.join(", ")}]`,
@@ -871,6 +1026,14 @@ function main(): void {
         join(root, ".typescript-build/scripts/typescript/generate.js"),
         "--check",
       ],
+      root,
+    );
+  }
+
+  if (plan.runPackageContract) {
+    runChecked(
+      process.execPath,
+      [join(root, ".typescript-build/scripts/typescript/package-contract.js")],
       root,
     );
   }

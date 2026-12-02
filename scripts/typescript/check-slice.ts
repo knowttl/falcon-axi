@@ -7,9 +7,11 @@ import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import { relative } from "node:path";
 import { tmpdir } from "node:os";
 import ts from "typescript";
 import { rtrCoverage } from "./rtr-coverage.js";
@@ -97,6 +99,68 @@ const testFile = (name: string): string =>
   fileURLToPath(
     new URL(`../../tests/typescript/${name}.test.js`, import.meta.url),
   );
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const ignoredWalkDirs = new Set([".git", ".typescript-build", "node_modules"]);
+function walkTestFiles(directory: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (ignoredWalkDirs.has(entry.name)) continue;
+      found.push(...walkTestFiles(join(directory, entry.name)));
+    } else if (/\.test\.(?:ts|js|mts|cts)$/.test(entry.name)) {
+      found.push(
+        relative(repoRoot, join(directory, entry.name)).replaceAll("\\", "/"),
+      );
+    }
+  }
+  return found.sort();
+}
+const s13NativeBuiltIn = [
+  "s13",
+  "s12",
+  "raw",
+  "identity-rule-create",
+  "identity-rule-delete",
+  "identity-traffic-exclusion-remove",
+  "final-coverage",
+  "install-packed",
+] as const;
+const alreadyCoveredNative = new Set<string>([
+  ...carriers.map(([, name]) => name),
+  "netns",
+  "s11",
+  "native-filesystem",
+  ...s13NativeBuiltIn,
+]);
+function discoverExtraNativeTests(): { extra: string[]; extraTimed: string[] } {
+  const all = walkTestFiles(repoRoot);
+  const unreachable = all.filter(
+    (file) => !/^tests\/typescript\/[^/]+\.test\.ts$/.test(file),
+  );
+  if (unreachable.length > 0) {
+    console.error(
+      `${slice}: unreachable test file(s) outside tests/typescript/*.test.ts: ${unreachable.join(", ")}`,
+    );
+    process.exit(1);
+  }
+  const discovered = all
+    .map((file) =>
+      file.replace(/^tests\/typescript\//, "").replace(/\.test\.ts$/, ""),
+    )
+    .filter(
+      (name) => !name.endsWith("-artium") && !alreadyCoveredNative.has(name),
+    )
+    .sort();
+  return {
+    extra: discovered.filter((name) => !name.endsWith("-timing")).map(testFile),
+    extraTimed: discovered
+      .filter((name) => name.endsWith("-timing"))
+      .map(testFile),
+  };
+}
+const discoveredNative = complete
+  ? discoverExtraNativeTests()
+  : { extra: [], extraTimed: [] };
 const deliveries = paths!.split(",").map((path) => {
   const native = path === "native";
   const serialPrimary = rtr && !native;
@@ -132,6 +196,8 @@ const deliveries = paths!.split(",").map((path) => {
       ...suite.filter((name) => name.endsWith("-timing")).map(testFile),
       ...(complete && !native ? [testFile("s13-artium")] : []),
     ],
+    extra: complete && native ? discoveredNative.extra : [],
+    extraTimed: complete && native ? discoveredNative.extraTimed : [],
     netns: netnsTier && native ? testFile("netns") : undefined,
   };
 });
@@ -222,9 +288,18 @@ function checkTestFile(file: string, concurrent: boolean): void {
   }
 }
 checkTestFile(harness, false);
-for (const { tests, timed, serialPrimary, netns } of deliveries) {
+for (const {
+  tests,
+  timed,
+  extra,
+  extraTimed,
+  serialPrimary,
+  netns,
+} of deliveries) {
   for (const file of tests) checkTestFile(file, !serialPrimary);
   for (const file of timed) checkTestFile(file, false);
+  for (const file of extra) checkTestFile(file, true);
+  for (const file of extraTimed) checkTestFile(file, false);
   if (netns) checkTestFile(netns, false);
 }
 if (complete) {
@@ -326,7 +401,7 @@ function recordTap(
   process.exitCode = result.status || 1;
   return false;
 }
-for (const { path, tests, timed, netns } of deliveries) {
+for (const { path, tests, timed, extra, extraTimed, netns } of deliveries) {
   const denied = path === "native";
   let primitives = "";
   if (denied && rtr) {
@@ -357,6 +432,7 @@ for (const { path, tests, timed, netns } of deliveries) {
   const nodeTest = (
     files: string[],
     serial: boolean,
+    filter = true,
   ): SpawnSyncReturns<string> =>
     spawnSync(
       denied ? deny : process.execPath,
@@ -365,8 +441,8 @@ for (const { path, tests, timed, netns } of deliveries) {
         "--test",
         "--test-reporter=tap",
         ...(serial ? ["--test-concurrency=1"] : []),
-        ...(rtr ? ["--test-name-pattern=S11"] : []),
-        ...(installation
+        ...(filter && rtr ? ["--test-name-pattern=S11"] : []),
+        ...(filter && installation
           ? [
               complete && path === "native"
                 ? "--test-name-pattern=S1[23]|^raw |^identity rule (create|delete) |^scopes distinguishes raw routes"
@@ -395,6 +471,14 @@ for (const { path, tests, timed, netns } of deliveries) {
     const timing = nodeTest(timed, true);
     appendFileSync(join(evidence, `${path}.tap`), timing.stdout ?? "");
     if (!recordTap(`${path}-timing`, timing, false)) break;
+  }
+  if (extra.length) {
+    const extraResult = nodeTest(extra, false, false);
+    if (!recordTap(`${path}-discovered`, extraResult, false)) break;
+  }
+  if (extraTimed.length) {
+    const extraTiming = nodeTest(extraTimed, true, false);
+    if (!recordTap(`${path}-discovered-timing`, extraTiming, false)) break;
   }
   if (netns) {
     const tier = runNodeInNetns(
