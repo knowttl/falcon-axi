@@ -1,8 +1,14 @@
 import { spawnSync } from "node:child_process";
 import type { SpawnSyncReturns } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const DOCS_ONLY_FILES = new Set<string>([
@@ -98,8 +104,37 @@ export const LEAF_SOURCE_TESTS: Readonly<Record<string, readonly string[]>> = {
   "src/windows-acl.ts": ["safety", "s01"],
 };
 
+export const KNOWN_HARNESS_TESTS = new Set<string>([
+  "golden",
+  "identity-rule-create",
+  "identity-rule-delete",
+  "identity-sensor-aggregate",
+  "identity-traffic-exclusion-remove",
+  "netns",
+  "raw",
+  "s01",
+  "s01-timing",
+  "s02-s03",
+  "s04-s05",
+  "s06-s07",
+  "s08-s10",
+  "s08-s10-timing",
+  "s11",
+  "s11-artium",
+  "s12",
+  "s13",
+  "s13-artium",
+  "safety",
+]);
+
+export interface DependencyGraph {
+  importsByFile: ReadonlyMap<string, ReadonlySet<string>>;
+  importedBy: ReadonlyMap<string, ReadonlySet<string>>;
+  testFiles: readonly string[];
+}
+
 export interface SelectivePlan {
-  mode: "none" | "docs-only" | "selective" | "full";
+  mode: "none" | "docs-only" | "docs-check" | "selective" | "full";
   reasons: string[];
   tests: string[];
   timed: string[];
@@ -120,6 +155,13 @@ function isDocsOnlyPath(filePath: string): boolean {
   return false;
 }
 
+function isGeneratedDocsPath(filePath: string): boolean {
+  return (
+    GENERATED_DOCS_FILES.has(filePath) ||
+    filePath.startsWith("skills/falcon-axi/")
+  );
+}
+
 function isDirectTestFile(filePath: string): string | undefined {
   const match = /^tests\/typescript\/([^/]+)\.test\.ts$/.exec(filePath);
   return match?.[1];
@@ -131,9 +173,142 @@ function isTestHelperFile(filePath: string): boolean {
   );
 }
 
+function walkRepoFiles(directory: string, root: string): string[] {
+  if (!existsSync(directory)) return [];
+  const results: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name);
+    if (entry.isDirectory()) results.push(...walkRepoFiles(full, root));
+    else results.push(normalizePath(relative(root, full)));
+  }
+  return results.sort();
+}
+
+function extractRelativeSpecifiers(source: string): string[] {
+  const results: string[] = [];
+  const patterns = [
+    /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["'](\.[^"']+)["']/g,
+    /\bimport\s*\(\s*["'](\.[^"']+)["']\s*\)/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of source.matchAll(pattern)) {
+      if (match[1]) results.push(match[1]);
+    }
+  }
+  return results;
+}
+
+function resolveImportTarget(
+  fromFile: string,
+  specifier: string,
+  root: string,
+): string {
+  const raw = normalizePath(
+    relative(root, resolve(root, dirname(fromFile), specifier)),
+  );
+  if (raw.endsWith(".js")) {
+    const tsCandidate = `${raw.slice(0, -3)}.ts`;
+    if (existsSync(join(root, tsCandidate))) return tsCandidate;
+  }
+  return raw;
+}
+
+export function buildDependencyGraph(root: string): DependencyGraph {
+  const srcFiles = walkRepoFiles(join(root, "src"), root).filter((file) =>
+    file.endsWith(".ts"),
+  );
+  const tsTestDirFiles = walkRepoFiles(
+    join(root, "tests/typescript"),
+    root,
+  ).filter((file) => file.endsWith(".ts"));
+  const allFiles = [...srcFiles, ...tsTestDirFiles];
+  const importsByFile = new Map<string, Set<string>>();
+  const importedBy = new Map<string, Set<string>>();
+
+  for (const file of allFiles) {
+    const imports = new Set<string>();
+    const content = readFileSync(join(root, file), "utf8");
+    for (const specifier of extractRelativeSpecifiers(content)) {
+      const target = resolveImportTarget(file, specifier, root);
+      imports.add(target);
+      let reverse = importedBy.get(target);
+      if (!reverse) {
+        reverse = new Set<string>();
+        importedBy.set(target, reverse);
+      }
+      reverse.add(file);
+    }
+    importsByFile.set(file, imports);
+  }
+
+  const testFiles = tsTestDirFiles.filter(
+    (file) => isDirectTestFile(file) !== undefined,
+  );
+  return { importsByFile, importedBy, testFiles };
+}
+
+function collectDependentTests(
+  sourceFile: string,
+  graph: DependencyGraph,
+): string[] {
+  const tests = new Set<string>();
+  const visited = new Set<string>([sourceFile]);
+  const queue: string[] = [sourceFile];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const dependents = graph.importedBy.get(current);
+    if (!dependents) continue;
+    for (const dependent of dependents) {
+      if (visited.has(dependent)) continue;
+      if (dependent === "tests/typescript/harness.ts") continue;
+      if (SHARED_FALLBACK_FILES.has(dependent)) continue;
+      visited.add(dependent);
+      const testName = isDirectTestFile(dependent);
+      if (testName) {
+        tests.add(testName);
+        continue;
+      }
+      queue.push(dependent);
+    }
+  }
+  return [...tests].sort();
+}
+
+function testUsesHarness(testFile: string, graph: DependencyGraph): boolean {
+  const visited = new Set<string>([testFile]);
+  const queue: string[] = [testFile];
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    const imports = graph.importsByFile.get(current);
+    if (!imports) continue;
+    for (const target of imports) {
+      if (target === "tests/typescript/harness.ts") return true;
+      if (visited.has(target)) continue;
+      if (!target.startsWith("tests/typescript/")) continue;
+      visited.add(target);
+      queue.push(target);
+    }
+  }
+  return false;
+}
+
+function findUnmappedHarnessTests(graph: DependencyGraph): string[] {
+  const unmapped: string[] = [];
+  for (const testFile of graph.testFiles) {
+    const name = isDirectTestFile(testFile);
+    if (!name || KNOWN_HARNESS_TESTS.has(name)) continue;
+    if (testUsesHarness(testFile, graph)) {
+      unmapped.push(testFile);
+    }
+  }
+  return unmapped.sort();
+}
+
 export function selectPlan(
   changedFiles: readonly string[],
   fileExists: (filePath: string) => boolean = existsSync,
+  graph?: DependencyGraph,
 ): SelectivePlan {
   const unique = [...new Set(changedFiles.map(normalizePath))].filter(Boolean);
   if (unique.length === 0) {
@@ -155,7 +330,9 @@ export function selectPlan(
   let runArchitectureCheck = false;
   let runGenerateCheck = false;
   let runSelfTest = false;
-  let sawCodeOrGenerated = false;
+  let sawCode = false;
+  let sawGeneratedDocs = false;
+  let sawLeafSource = false;
 
   for (const file of unique) {
     if (file === "scripts/typescript/test-selective.ts") {
@@ -184,24 +361,32 @@ export function selectPlan(
       continue;
     }
 
-    sawCodeOrGenerated = true;
-
-    if (
-      GENERATED_DOCS_FILES.has(file) ||
-      file.startsWith("skills/falcon-axi/")
-    ) {
-      selected.add("s13");
+    if (isGeneratedDocsPath(file)) {
+      sawGeneratedDocs = true;
       runGenerateCheck = true;
+      continue;
+    }
+
+    if (file.startsWith("src/") && !fileExists(file)) {
+      fallbackReasons.push(`deleted source file: ${file}`);
       continue;
     }
 
     const mapped = LEAF_SOURCE_TESTS[file];
     if (mapped) {
+      sawCode = true;
+      sawLeafSource = true;
       runArchitectureCheck = true;
       if (file === "src/skill.ts") runGenerateCheck = true;
       for (const name of mapped) {
         if (name === "native-filesystem") runPrimitiveProbe = true;
         else selected.add(name);
+      }
+      if (graph) {
+        for (const name of collectDependentTests(file, graph)) {
+          if (name === "native-filesystem") runPrimitiveProbe = true;
+          else selected.add(name);
+        }
       }
       continue;
     }
@@ -212,12 +397,19 @@ export function selectPlan(
         fallbackReasons.push(`deleted test file: ${file}`);
         continue;
       }
+      sawCode = true;
       if (directTest === "native-filesystem") runPrimitiveProbe = true;
       else selected.add(directTest);
       continue;
     }
 
     fallbackReasons.push(`unclassified file: ${file}`);
+  }
+
+  if (sawLeafSource && graph) {
+    for (const unmapped of findUnmappedHarnessTests(graph)) {
+      fallbackReasons.push(`unmapped harness test: ${unmapped}`);
+    }
   }
 
   if (fallbackReasons.length > 0) {
@@ -233,7 +425,7 @@ export function selectPlan(
     };
   }
 
-  if (!sawCodeOrGenerated) {
+  if (!sawCode && !sawGeneratedDocs) {
     return {
       mode: "docs-only",
       reasons: unique.map((file) => `docs: ${file}`),
@@ -242,6 +434,19 @@ export function selectPlan(
       runPrimitiveProbe: false,
       runArchitectureCheck: false,
       runGenerateCheck: false,
+      runSelfTest: false,
+    };
+  }
+
+  if (!sawCode && sawGeneratedDocs) {
+    return {
+      mode: "docs-check",
+      reasons: unique,
+      tests: [],
+      timed: [],
+      runPrimitiveProbe: false,
+      runArchitectureCheck: false,
+      runGenerateCheck: true,
       runSelfTest: false,
     };
   }
@@ -263,7 +468,7 @@ function runGit(args: string[], cwd: string): SpawnSyncReturns<string> {
   return spawnSync("git", args, { cwd, encoding: "utf8" });
 }
 
-function discoverChangedFiles(
+export function discoverChangedFiles(
   baseRef: string,
   cwd: string,
 ): { files: string[]; fallbackReason?: string } {
@@ -281,7 +486,7 @@ function discoverChangedFiles(
     };
   }
   const diff = runGit(
-    ["diff", "--name-only", "--diff-filter=ACMRTUXBD", base],
+    ["diff", "--no-renames", "--name-only", "--diff-filter=ACMRTUXBD", base],
     cwd,
   );
   if (diff.status !== 0) {
@@ -412,6 +617,9 @@ function main(): void {
   const root = fileURLToPath(new URL("../../", import.meta.url));
   const { baseRef, dryRun } = parseArgs(process.argv.slice(2));
   const discovered = discoverChangedFiles(baseRef, root);
+  const graph = discovered.fallbackReason
+    ? undefined
+    : buildDependencyGraph(root);
   const plan: SelectivePlan = discovered.fallbackReason
     ? {
         mode: "full",
@@ -423,7 +631,11 @@ function main(): void {
         runGenerateCheck: false,
         runSelfTest: false,
       }
-    : selectPlan(discovered.files, (file) => existsSync(join(root, file)));
+    : selectPlan(
+        discovered.files,
+        (file) => existsSync(join(root, file)),
+        graph,
+      );
 
   if (plan.mode === "none") {
     console.log(
@@ -436,6 +648,23 @@ function main(): void {
     console.log(
       `test:selective: docs-only diff (${plan.reasons.length} file(s)); skipping tests`,
     );
+    return;
+  }
+
+  if (plan.mode === "docs-check") {
+    console.log(
+      `test:selective: generated docs diff (${plan.reasons.join(", ")}); running lightweight generate --check only`,
+    );
+    if (dryRun) return;
+    const generateJs = join(
+      root,
+      ".typescript-build/scripts/typescript/generate.js",
+    );
+    const parserJs = join(root, ".typescript-build/src/parser.js");
+    if (!existsSync(generateJs) || !existsSync(parserJs)) {
+      runChecked("pnpm", ["run", "build"], root);
+    }
+    runChecked(process.execPath, [generateJs, "--check"], root);
     return;
   }
 
