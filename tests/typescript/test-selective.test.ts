@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -116,6 +117,7 @@ test("test:selective falls back to full suite for shared, config, helper, fixtur
     "tests/typescript/netns.test.ts",
     "tests/fixtures/alerts/query-page.json",
     "tests/golden/version-long.txt",
+    "tests/golden/scenarios/auth-status.json",
     "tests/migration/coverage.json",
     "tests/diagnostics/response-diagnostics-vectors.json",
     "tests/offline/test_cli.py",
@@ -156,15 +158,22 @@ test("test:selective maps leaf source files to explicit harness and dependent te
 
   const searchPlan = selectPlan(["src/search.ts"], () => true, graph);
   assert.equal(searchPlan.mode, "selective");
-  assert.deepEqual(searchPlan.tests, [
+  for (const expected of [
     "golden",
     "s01",
     "s06-s07",
     "s08-s10",
     "s11",
     "safety",
-  ]);
+  ]) {
+    assert.ok(searchPlan.tests.includes(expected), expected);
+  }
   assert.deepEqual(searchPlan.timed, ["s08-s10-timing"]);
+
+  const cqlPlan = selectPlan(["src/cql.ts"], () => true, graph);
+  assert.equal(cqlPlan.mode, "selective");
+  assert.ok(cqlPlan.tests.includes("s08-s10"));
+  assert.deepEqual(cqlPlan.timed, ["s08-s10-timing"]);
 
   const fsPlan = selectPlan(["src/rtr-filesystem.ts"], () => true, graph);
   assert.equal(fsPlan.mode, "selective");
@@ -241,6 +250,110 @@ test("test:selective falls back to full suite when an unmapped or modified harne
       ),
     ),
   );
+});
+
+test("test:selective invalidates golden coverage when a recorded scenario is added", () => {
+  const root = resolve(".");
+  const repo = mkdtempSync(join(tmpdir(), "falcon-selective-golden-"));
+  try {
+    mkdirSync(join(repo, "src"), { recursive: true });
+    mkdirSync(join(repo, "tests/typescript"), { recursive: true });
+    writeFileSync(join(repo, "src/identity-rule.ts"), "export const x = 1;\n");
+    writeFileSync(join(repo, "tests/typescript/harness.ts"), "export {};\n");
+    cpSync(
+      join(root, "tests/typescript/golden.test.ts"),
+      join(repo, "tests/typescript/golden.test.ts"),
+    );
+    cpSync(
+      join(root, "tests/golden/scenarios"),
+      join(repo, "tests/golden/scenarios"),
+      { recursive: true },
+    );
+
+    const cleanGraph = buildDependencyGraph(repo);
+    const cleanPlan = selectPlan(
+      ["src/identity-rule.ts"],
+      () => true,
+      cleanGraph,
+    );
+    assert.equal(cleanPlan.mode, "selective");
+
+    writeFileSync(
+      join(repo, "tests/golden/scenarios/new-identity-rule-scenario.json"),
+      JSON.stringify({ argv: ["identity", "rule", "list"], exit_code: 0 }),
+    );
+    const staleGraph = buildDependencyGraph(repo);
+    const stalePlan = selectPlan(
+      ["src/identity-rule.ts"],
+      () => true,
+      staleGraph,
+    );
+    assert.equal(stalePlan.mode, "full");
+    assert.ok(
+      stalePlan.reasons.some((reason) =>
+        reason.includes("tests/typescript/golden.test.ts"),
+      ),
+    );
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("test:selective applies harness coverage to transitive source dependents", () => {
+  const graph = makeGraph({
+    "src/search.ts": ["src/cql.ts"],
+  });
+
+  const plan = selectPlan(["src/cql.ts"], () => true, graph);
+  assert.equal(plan.mode, "selective");
+  assert.ok(plan.timed.includes("s08-s10-timing"));
+  assert.ok(plan.tests.includes("safety"));
+});
+
+test("test:selective syntax scanner captures side-effect, re-export, and dynamic imports", () => {
+  const repo = mkdtempSync(join(tmpdir(), "falcon-selective-imports-"));
+  try {
+    mkdirSync(join(repo, "src"), { recursive: true });
+    mkdirSync(join(repo, "tests/typescript"), { recursive: true });
+    writeFileSync(join(repo, "src/search.ts"), "export const s = 1;\n");
+    writeFileSync(join(repo, "src/cql.ts"), "export const c = 1;\n");
+    writeFileSync(join(repo, "src/malquery.ts"), "export const m = 1;\n");
+    writeFileSync(
+      join(repo, "tests/typescript/helper.ts"),
+      'export { c } from "../../src/cql.js";\nexport const helper = () => import("../../src/malquery.js");\n',
+    );
+    writeFileSync(
+      join(repo, "tests/typescript/side-effect-search.test.ts"),
+      [
+        'import { test } from "node:test";',
+        'import "../../src/search.js";',
+        'import { helper } from "./helper.js";',
+        'test("side effect", () => { void helper; });',
+        "",
+      ].join("\n"),
+    );
+
+    const graph = buildDependencyGraph(repo);
+    assert.ok(
+      graph.importsByFile
+        .get("tests/typescript/side-effect-search.test.ts")
+        ?.has("src/search.ts"),
+    );
+    assert.ok(
+      graph.importsByFile.get("tests/typescript/helper.ts")?.has("src/cql.ts"),
+    );
+    assert.ok(
+      graph.importsByFile
+        .get("tests/typescript/helper.ts")
+        ?.has("src/malquery.ts"),
+    );
+
+    const searchPlan = selectPlan(["src/search.ts"], () => true, graph);
+    assert.equal(searchPlan.mode, "selective");
+    assert.ok(searchPlan.tests.includes("side-effect-search"));
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
 
 test("test:selective handles mixed diffs and deleted source files conservatively", () => {

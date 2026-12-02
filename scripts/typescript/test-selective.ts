@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 export const DOCS_ONLY_FILES = new Set<string>([
   "AGENTS.md",
@@ -100,13 +101,15 @@ export const LEAF_SOURCE_FILES = new Set<string>([
 export interface HarnessCoverageEntry {
   sha256: string;
   sources: readonly string[];
+  inputDirs?: readonly string[];
 }
 
 export const HARNESS_TEST_COVERAGE: Readonly<
   Record<string, HarnessCoverageEntry>
 > = {
   golden: {
-    sha256: "c20c1a2f3477da8f940401f0af9fe2e1ad7e5ccf6d5b7c7a1a49bbc84e792664",
+    sha256: "55ae98a5f185b7d9cc562f380c8136d5beac451437c4bd1dd0920bcfb0175ac9",
+    inputDirs: ["tests/golden/scenarios"],
     sources: [
       "src/cql.ts",
       "src/exposure.ts",
@@ -286,17 +289,41 @@ function walkRepoFiles(directory: string, root: string): string[] {
 }
 
 function extractRelativeSpecifiers(source: string): string[] {
-  const results: string[] = [];
-  const patterns = [
-    /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["'](\.[^"']+)["']/g,
-    /\bimport\s*\(\s*["'](\.[^"']+)["']\s*\)/g,
-  ];
-  for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) {
-      if (match[1]) results.push(match[1]);
+  const info = ts.preProcessFile(source, true, true);
+  return info.importedFiles
+    .map((entry) => entry.fileName)
+    .filter((specifier) => specifier.startsWith("."));
+}
+
+function computeHarnessDigest(
+  root: string,
+  file: string,
+  rawBytes: Buffer,
+  inputDirs?: readonly string[],
+): string {
+  if (!inputDirs || inputDirs.length === 0) {
+    return createHash("sha256").update(rawBytes).digest("hex");
+  }
+  const hash = createHash("sha256");
+  hash.update(file);
+  hash.update("\0");
+  hash.update(String(rawBytes.length));
+  hash.update("\0");
+  hash.update(rawBytes);
+  for (const dir of [...inputDirs].sort()) {
+    hash.update("\0dir:");
+    hash.update(dir);
+    for (const inputFile of walkRepoFiles(join(root, dir), root)) {
+      const bytes = readFileSync(join(root, inputFile));
+      hash.update("\0file:");
+      hash.update(inputFile);
+      hash.update("\0");
+      hash.update(String(bytes.length));
+      hash.update("\0");
+      hash.update(bytes);
     }
   }
-  return results;
+  return hash.digest("hex");
 }
 
 function resolveImportTarget(
@@ -329,7 +356,12 @@ export function buildDependencyGraph(root: string): DependencyGraph {
 
   for (const file of allFiles) {
     const rawBytes = readFileSync(join(root, file));
-    digests.set(file, createHash("sha256").update(rawBytes).digest("hex"));
+    const testName = isDirectTestFile(file);
+    const inputDirs =
+      testName && Object.hasOwn(HARNESS_TEST_COVERAGE, testName)
+        ? HARNESS_TEST_COVERAGE[testName]!.inputDirs
+        : undefined;
+    digests.set(file, computeHarnessDigest(root, file, rawBytes, inputDirs));
     const content = rawBytes.toString("utf8");
     const imports = new Set<string>();
     for (const specifier of extractRelativeSpecifiers(content)) {
@@ -361,6 +393,9 @@ function collectDependentTests(
 
   while (queue.length > 0) {
     const current = queue.shift()!;
+    for (const harnessTest of collectHarnessTestsForSource(current)) {
+      tests.add(harnessTest);
+    }
     const dependents = graph.importedBy.get(current);
     if (!dependents) continue;
     for (const dependent of dependents) {
