@@ -112,6 +112,14 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         },
       },
     };
+    const acceptedEmptyList: Reply = {
+      status: 200,
+      body: {
+        data: {
+          removeFromTrafficInspectionExclusionList: [],
+        },
+      },
+    };
     function tenant(before: Reply, after: Reply, mutation = accepted): void {
       const replies = [before, mutation, after];
       dynamicResponse("api_preempt_proxy_post_graphql", () => {
@@ -274,6 +282,9 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       );
       const output = value(result.stdout);
       assert.equal(output.status, 200);
+      assert.deepEqual(output.removed, ["192.0.2.10", "192.0.2.11"]);
+      assert.deepEqual(output.pending, ["2001:0DB8:0:0:0:0:0:1"]);
+      assert.deepEqual(output.not_removed, []);
       assert.deepEqual(output.before, [before, ipv6]);
       assert.deepEqual(output.after, [{ ...ipv6, status: "PENDING_REMOVE" }]);
       const help = (output.help as string[]).join("\n");
@@ -291,16 +302,158 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       assert.ok(records.every((record) => record.path === route));
     });
 
+    test("S13 identity traffic-exclusion remove accepts an empty list acknowledgement when the re-read confirms removal", async () => {
+      const env = await state();
+      const list = "192.0.2.10,192.0.2.11";
+      const confirm = await confirmValue(list);
+      const first = {
+        ip: "192.0.2.10",
+        status: "ACTIVE",
+        protocol: null,
+        port: null,
+      };
+      const second = {
+        ip: "192.0.2.11",
+        status: "ACTIVE",
+        protocol: "TCP",
+        port: 443,
+      };
+      tenant(snapshot(first, second), snapshot(), acceptedEmptyList);
+      const result = await run(
+        args("ops", list, "--execute", "--confirm", confirm),
+        env,
+      );
+      assert.equal(result.code, 0, result.stdout);
+      assert.deepEqual(documentsSent(), [
+        readDocument,
+        removeDocument,
+        readDocument,
+      ]);
+      const output = value(result.stdout);
+      assert.equal(output.status, 200);
+      assert.deepEqual(output.removed, ["192.0.2.10", "192.0.2.11"]);
+      assert.deepEqual(output.pending, []);
+      assert.deepEqual(output.not_removed, []);
+      assert.deepEqual(output.before, [first, second]);
+      assert.deepEqual(output.after, []);
+    });
+
+    test("S13 identity traffic-exclusion remove accepts a typed list acknowledgement", async () => {
+      const env = await state();
+      const confirm = await confirmValue();
+      const first = {
+        ip: "192.0.2.10",
+        status: "ACTIVE",
+        protocol: null,
+        port: null,
+      };
+      const second = {
+        ip: "2001:db8::1",
+        status: "ACTIVE",
+        protocol: null,
+        port: null,
+      };
+      tenant(
+        snapshot(first, second),
+        snapshot({ ...second, status: "PENDING_REMOVE" }),
+        {
+          status: 200,
+          body: {
+            data: {
+              removeFromTrafficInspectionExclusionList: [
+                { __typename: "TrafficInspectionExclusionListEntry" },
+              ],
+            },
+          },
+        },
+      );
+      const result = await run(
+        args("ops", ips, "--execute", "--confirm", confirm),
+        env,
+      );
+      assert.equal(result.code, 0, result.stdout);
+      const output = value(result.stdout);
+      assert.equal(output.status, 200);
+      assert.deepEqual(output.removed, ["192.0.2.10"]);
+      assert.deepEqual(output.pending, ["2001:db8::1"]);
+      assert.deepEqual(output.not_removed, []);
+      assert.deepEqual(output.before, [first, second]);
+      assert.deepEqual(output.after, [{ ...second, status: "PENDING_REMOVE" }]);
+    });
+
+    test("S13 identity traffic-exclusion remove reports did not confirm with before and after when re-read still shows ACTIVE", async () => {
+      const env = await state();
+      const list = "192.0.2.10,2001:db8::1,192.0.2.11";
+      const selectors = [...region, "--member-cid", member];
+      const confirm = await confirmValue(list, ...selectors);
+      const removedEntry = {
+        ip: "192.0.2.10",
+        status: "ACTIVE",
+        protocol: "TCP",
+        port: 443,
+      };
+      const pendingEntry = {
+        ip: "2001:db8::1",
+        status: "ACTIVE",
+        protocol: null,
+        port: null,
+      };
+      const activeEntry = {
+        ip: "192.0.2.11",
+        status: "ACTIVE",
+        protocol: null,
+        port: null,
+      };
+      tenant(
+        snapshot(removedEntry, pendingEntry, activeEntry),
+        snapshot({ ...pendingEntry, status: "PENDING_REMOVE" }, activeEntry),
+        acceptedEmptyList,
+      );
+      const result = await run(
+        args("ops", list, ...selectors, "--execute", "--confirm", confirm),
+        env,
+      );
+      assert.equal(result.code, 1, result.stdout);
+      const output = value(result.stdout);
+      assert.equal(output.code, "UPSTREAM_ERROR");
+      assert.match(String(output.error), /did not confirm/);
+      assert.deepEqual(output.removed, ["192.0.2.10"]);
+      assert.deepEqual(output.pending, ["2001:db8::1"]);
+      assert.deepEqual(output.not_removed, ["192.0.2.11"]);
+      assert.deepEqual(output.before, [
+        removedEntry,
+        pendingEntry,
+        activeEntry,
+      ]);
+      assert.deepEqual(output.after, [
+        { ...pendingEntry, status: "PENDING_REMOVE" },
+        activeEntry,
+      ]);
+      assertScopedRecovery(output);
+      assert.deepEqual(documentsSent(), [
+        readDocument,
+        removeDocument,
+        readDocument,
+      ]);
+    });
+
     for (const body of [
       { errors: [{ message: "synthetic failure" }] },
       { data: {} },
       { data: { removeFromTrafficInspectionExclusionList: {} } },
+      { data: { removeFromTrafficInspectionExclusionList: [{}] } },
     ])
       test(`S13 identity traffic-exclusion remove rejects mutation acknowledgement ${JSON.stringify(body)}`, async () => {
         const env = await state();
         const selectors = [...region, "--member-cid", member];
         const confirm = await confirmValue(ips, ...selectors);
-        tenant(snapshot(), snapshot(), { status: 200, body });
+        const beforeRow = {
+          ip: "192.0.2.10",
+          status: "ACTIVE",
+          protocol: null,
+          port: null,
+        };
+        tenant(snapshot(beforeRow), snapshot(), { status: 200, body });
         const result = await run(
           args("ops", ips, ...selectors, "--execute", "--confirm", confirm),
           env,
@@ -308,6 +461,8 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         assert.equal(result.code, 1, result.stdout);
         const output = value(result.stdout);
         assert.equal(output.code, "UPSTREAM_ERROR");
+        assert.doesNotMatch(String(output.error), /did not confirm/);
+        assert.deepEqual(output.before, [beforeRow]);
         assertScopedRecovery(output);
         assert.deepEqual(documentsSent(), [readDocument, removeDocument]);
         const records = await journal(env);

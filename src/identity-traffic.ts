@@ -45,6 +45,14 @@ const errors = (body: Record<string, unknown>): boolean =>
   Object.hasOwn(body, "errors") &&
   (!Array.isArray(body.errors) || body.errors.length > 0);
 
+const hasTypename = (value: unknown): boolean =>
+  object(value) &&
+  typeof value.__typename === "string" &&
+  value.__typename.length > 0;
+
+const acknowledged = (value: unknown): boolean =>
+  hasTypename(value) || (Array.isArray(value) && value.every(hasTypename));
+
 export async function identityTrafficExclusionRemove(
   invocation: Invocation,
   credential: Credential,
@@ -152,26 +160,26 @@ export async function identityTrafficExclusionRemove(
         signal,
       ),
     after: async (session: Session, response: Response, snapshot) => {
+      const before = snapshot as Entry[];
       const body = response.body;
       const acknowledgement =
-        object(body) && !errors(body) && object(body.data)
+        response.status === 200 &&
+        object(body) &&
+        !errors(body) &&
+        object(body.data)
           ? body.data.removeFromTrafficInspectionExclusionList
           : undefined;
-      if (
-        !object(acknowledgement) ||
-        typeof acknowledgement.__typename !== "string" ||
-        !acknowledgement.__typename
-      )
+      if (!acknowledged(acknowledgement))
         throw new CliError(
           "UPSTREAM_ERROR",
-          "Falcon did not confirm the traffic inspection exclusion removal",
+          "Falcon rejected or returned an invalid traffic inspection exclusion removal response",
           ["Reconcile the exclusion list before retrying", reread],
           {
+            before,
             upstream_status: response.status,
             ...(body === undefined ? {} : { upstream_body: body }),
           },
         );
-      const before = snapshot as Entry[];
       const help: string[] = [];
       const present = new Set(
         before.map((row) => trafficExclusionIpKey(row.ip)),
@@ -202,12 +210,54 @@ export async function identityTrafficExclusionRemove(
           ]),
         };
       }
-      if (after.some((entry) => entry.status === "PENDING_REMOVE"))
+      const removed: string[] = [];
+      const pending: string[] = [];
+      const notRemoved: string[] = [];
+      for (const ip of ips) {
+        const key = trafficExclusionIpKey(ip);
+        const rows = after.filter(
+          (row) => trafficExclusionIpKey(row.ip) === key,
+        );
+        if (rows.length === 0) removed.push(ip);
+        else if (rows.some((row) => row.status === "ACTIVE"))
+          notRemoved.push(ip);
+        else if (rows.some((row) => row.status === "PENDING_REMOVE"))
+          pending.push(ip);
+        else notRemoved.push(ip);
+      }
+      if (pending.length)
         help.push(
           "PENDING_REMOVE means Falcon accepted the removal but has not applied it yet",
           reread,
         );
-      return { fields: { before, after }, help: contextualHelp(help) };
+      if (notRemoved.length) {
+        const stillActive = after.some((row) => row.status === "ACTIVE");
+        throw new CliError(
+          "UPSTREAM_ERROR",
+          stillActive
+            ? "Falcon did not confirm the traffic inspection exclusion removal"
+            : "Falcon did not remove all requested traffic inspection exclusions",
+          [
+            ...help,
+            `Still on the exclusion list after the removal: ${notRemoved.join(", ")}`,
+            "Reconcile the exclusion list before retrying",
+            ...(pending.length ? [] : [reread]),
+          ],
+          {
+            removed,
+            pending,
+            not_removed: notRemoved,
+            before,
+            after,
+            upstream_status: response.status,
+            ...(body === undefined ? {} : { upstream_body: body }),
+          },
+        );
+      }
+      return {
+        fields: { removed, pending, not_removed: notRemoved, before, after },
+        help: contextualHelp(help),
+      };
     },
   });
 }
