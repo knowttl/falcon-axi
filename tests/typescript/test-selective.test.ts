@@ -1,19 +1,25 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { test } from "node:test";
 import {
-  discoverChangedFiles,
-  findDocsReferences,
-  selectPlan,
-} from "../../scripts/typescript/test-selective.js";
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { test } from "node:test";
 import {
   buildNodeTestArgs,
   discoverNativeTests,
   findTestFileProblem,
+  resolveBuiltTestFile,
 } from "../../scripts/typescript/check-slice.js";
+import {
+  checkPrimitiveTestFile,
+  primitiveTestFile,
+} from "../../scripts/typescript/primitive-probe.js";
 
 function withTempRepo(
   files: Record<string, string>,
@@ -32,203 +38,11 @@ function withTempRepo(
   }
 }
 
-function initGitRepo(repo: string): (...args: string[]) => void {
-  const git = (...args: string[]): void => {
-    const res = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
-    assert.equal(res.status, 0, res.stderr);
+test("test:selective is a plain alias for pnpm run verify", () => {
+  const pkg = JSON.parse(readFileSync(resolve("package.json"), "utf8")) as {
+    scripts?: Record<string, string>;
   };
-  git("init", "-b", "main");
-  git("config", "user.email", "test@example.com");
-  git("config", "user.name", "Test");
-  git("add", ".");
-  git("commit", "-m", "base");
-  return git;
-}
-
-const BASE_PACKAGE_JSON = JSON.stringify(
-  {
-    name: "@example/pkg",
-    version: "1.0.0",
-    files: ["dist"],
-  },
-  null,
-  2,
-);
-
-test("test:selective skips when no files changed", () => {
-  withTempRepo({ "package.json": BASE_PACKAGE_JSON }, (repo) => {
-    const plan = selectPlan([], repo);
-    assert.equal(plan.mode, "none");
-  });
-});
-
-test("test:selective runs full verify for a src edit", () => {
-  withTempRepo(
-    {
-      "package.json": BASE_PACKAGE_JSON,
-      "src/leaf.ts": "export const value = 1;\n",
-    },
-    (repo) => {
-      const plan = selectPlan(["src/leaf.ts"], repo);
-      assert.equal(plan.mode, "full");
-      assert.ok(plan.reasons.some((r) => r.includes("src/leaf.ts")));
-    },
-  );
-});
-
-test("test:selective runs full verify for a test edit", () => {
-  withTempRepo(
-    {
-      "package.json": BASE_PACKAGE_JSON,
-      "tests/typescript/sample.test.ts": "export {};\n",
-    },
-    (repo) => {
-      const plan = selectPlan(["tests/typescript/sample.test.ts"], repo);
-      assert.equal(plan.mode, "full");
-      assert.ok(
-        plan.reasons.some((r) => r.includes("tests/typescript/sample.test.ts")),
-      );
-    },
-  );
-});
-
-test("test:selective marks a docs/*.md edit with no references as docs-only", () => {
-  withTempRepo(
-    {
-      "package.json": BASE_PACKAGE_JSON,
-      "docs/guide.md": "# Guide\n",
-      "src/index.ts": "export const ok = true;\n",
-      "tests/typescript/ok.test.ts": "export const ok = true;\n",
-    },
-    (repo) => {
-      const git = initGitRepo(repo);
-      writeFileSync(join(repo, "docs/guide.md"), "# Guide updated\n", "utf8");
-      const discovered = discoverChangedFiles("main", repo);
-      assert.deepEqual(discovered.files, ["docs/guide.md"]);
-      const plan = selectPlan(discovered.files, repo);
-      assert.equal(plan.mode, "docs-only");
-      assert.deepEqual(findDocsReferences(repo), []);
-
-      const cli = spawnSync(
-        process.execPath,
-        [
-          resolve("scripts/typescript/test-selective.ts"),
-          "--base",
-          "main",
-          "--root",
-          repo,
-        ],
-        { cwd: repo, encoding: "utf8" },
-      );
-      assert.equal(cli.status, 0, cli.stderr);
-      assert.match(cli.stdout, /docs-only diff/i);
-      git("status", "--short");
-    },
-  );
-});
-
-test("test:selective treats root COPYING.md, README.md, non-md docs, and packaged docs as full", () => {
-  withTempRepo(
-    {
-      "package.json": BASE_PACKAGE_JSON,
-      "docs/note.md": "# Note\n",
-    },
-    (repo) => {
-      for (const file of [
-        "COPYING.md",
-        "README.md",
-        "LICENSE",
-        "CHANGELOG.md",
-        "AGENTS.md",
-        "docs/config.json",
-        "docs/diagram.svg",
-      ]) {
-        const plan = selectPlan([file], repo);
-        assert.equal(plan.mode, "full", `${file} must not be docs-only`);
-      }
-    },
-  );
-
-  withTempRepo(
-    {
-      "package.json": JSON.stringify({
-        name: "@example/pkg",
-        version: "1.0.0",
-      }),
-      "docs/note.md": "# Note\n",
-    },
-    (repo) => {
-      const plan = selectPlan(["docs/note.md"], repo);
-      assert.equal(plan.mode, "full");
-      assert.ok(plan.reasons.some((r) => r.includes("default npm packing")));
-    },
-  );
-
-  withTempRepo(
-    {
-      "package.json": JSON.stringify({
-        name: "@example/pkg",
-        version: "1.0.0",
-        files: ["dist", "docs"],
-      }),
-      "docs/note.md": "# Note\n",
-    },
-    (repo) => {
-      const plan = selectPlan(["docs/note.md"], repo);
-      assert.equal(plan.mode, "full");
-      assert.ok(plan.reasons.some((r) => r.includes("packaged")));
-    },
-  );
-});
-
-test("test:selective disables docs-only when any test or script references docs/ or path join with docs", () => {
-  withTempRepo(
-    {
-      "package.json": BASE_PACKAGE_JSON,
-      "docs/guide.md": "# Guide\n",
-      "tests/typescript/ref.test.ts":
-        'import { readFileSync } from "node:fs";\nreadFileSync("docs/guide.md", "utf8");\n',
-    },
-    (repo) => {
-      const plan = selectPlan(["docs/guide.md"], repo);
-      assert.equal(plan.mode, "full");
-      assert.deepEqual(findDocsReferences(repo), [
-        "tests/typescript/ref.test.ts",
-      ]);
-    },
-  );
-
-  withTempRepo(
-    {
-      "package.json": BASE_PACKAGE_JSON,
-      "docs/guide.md": "# Guide\n",
-      "scripts/check.ts":
-        'import { join } from "node:path";\nexport const p = join("repo", "docs");\n',
-    },
-    (repo) => {
-      const plan = selectPlan(["docs/guide.md"], repo);
-      assert.equal(plan.mode, "full");
-      assert.deepEqual(findDocsReferences(repo), ["scripts/check.ts"]);
-    },
-  );
-});
-
-test("test:selective treats a rename from docs/x.md to README.md as full", () => {
-  withTempRepo(
-    {
-      "package.json": BASE_PACKAGE_JSON,
-      "docs/x.md": "# X\n",
-    },
-    (repo) => {
-      const git = initGitRepo(repo);
-      git("mv", "docs/x.md", "README.md");
-      const discovered = discoverChangedFiles("main", repo);
-      assert.deepEqual(discovered.files, ["README.md", "docs/x.md"]);
-      const plan = selectPlan(discovered.files, repo);
-      assert.equal(plan.mode, "full");
-      assert.ok(plan.reasons.some((r) => r.includes("README.md")));
-    },
-  );
+  assert.equal(pkg.scripts?.["test:selective"], "pnpm run verify");
 });
 
 test("verify does not filter tests by name pattern so an appended failing s13 test fails", () => {
@@ -272,6 +86,7 @@ test("verify discovers extra native tests and rejects unlisted -artium or unreac
   assert.ok(realDiscovered.extra.includes("test-selective"));
   assert.deepEqual(realDiscovered.unreachable, []);
   assert.deepEqual(realDiscovered.unexpectedArtium, []);
+  assert.deepEqual(realDiscovered.invalidNames, []);
 
   withTempRepo(
     {
@@ -288,6 +103,23 @@ test("verify discovers extra native tests and rejects unlisted -artium or unreac
         "tests/typescript/new-feature-artium.test.ts",
       ]);
       assert.deepEqual(found.unreachable, ["tests/other/orphan.test.ts"]);
+      assert.deepEqual(found.invalidNames, []);
+    },
+  );
+});
+
+test("verify rejects URL-escaped test filenames and never URL-decodes test paths", () => {
+  assert.equal(basename(resolveBuiltTestFile("%72aw")), "%72aw.test.js");
+
+  withTempRepo(
+    {
+      "tests/typescript/%72aw.test.ts": "export {};\n",
+      "tests/typescript/raw.test.ts": "export {};\n",
+    },
+    (repo) => {
+      const found = discoverNativeTests(repo);
+      assert.deepEqual(found.invalidNames, ["tests/typescript/%72aw.test.ts"]);
+      assert.deepEqual(found.extra, []);
     },
   );
 });
@@ -304,6 +136,30 @@ test("verify static wall-clock check rejects a new test calling performance cloc
     (repo) => {
       const badFile = join(repo, "tests/typescript/clock-bad.test.ts");
       const problem = findTestFileProblem(badFile, true);
+      assert.equal(
+        problem,
+        "reads wall-clock time outside a serial -timing file",
+      );
+    },
+  );
+});
+
+test("primitive suite static check rejects a primitive test calling performance clock", () => {
+  assert.equal(checkPrimitiveTestFile(primitiveTestFile), undefined);
+
+  const original = readFileSync(
+    resolve("tests/typescript/native-filesystem.test.ts"),
+    "utf8",
+  );
+  withTempRepo(
+    {
+      "tests/typescript/native-filesystem.test.ts":
+        original +
+        `\ntest("appended clock probe", () => { void ${"performance"}${".now()"}; });\n`,
+    },
+    (repo) => {
+      const mutated = join(repo, "tests/typescript/native-filesystem.test.ts");
+      const problem = checkPrimitiveTestFile(mutated);
       assert.equal(
         problem,
         "reads wall-clock time outside a serial -timing file",

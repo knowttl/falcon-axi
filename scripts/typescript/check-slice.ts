@@ -19,6 +19,14 @@ import { finalCoverage } from "./final-coverage.js";
 import { runNodeInNetns } from "./netns.js";
 
 const ignoredWalkDirs = new Set([".git", ".typescript-build", "node_modules"]);
+const plainTestName = /^[a-z0-9._-]+$/;
+const testsBuildDir = fileURLToPath(
+  new URL("../../tests/typescript", import.meta.url),
+);
+
+export function resolveBuiltTestFile(name: string): string {
+  return join(testsBuildDir, `${name}.test.js`);
+}
 const carriers = [
   ["S01", "s01"],
   ["S01", "s01-timing"],
@@ -75,6 +83,7 @@ export function discoverNativeTests(
   extraTimed: string[];
   unreachable: string[];
   unexpectedArtium: string[];
+  invalidNames: string[];
 } {
   const all = walkTestFiles(root, root);
   const unreachable = all.filter(
@@ -85,14 +94,19 @@ export function discoverNativeTests(
     .map((file) =>
       file.replace(/^tests\/typescript\//, "").replace(/\.test\.ts$/, ""),
     );
-  const unexpectedArtium = names
+  const invalidNames = names
+    .filter((name) => !plainTestName.test(name))
+    .map((name) => `tests/typescript/${name}.test.ts`)
+    .sort();
+  const validNames = names.filter((name) => plainTestName.test(name));
+  const unexpectedArtium = validNames
     .filter(
       (name) =>
         name.endsWith("-artium") && !explicitHostedArtiumTests.has(name),
     )
     .map((name) => `tests/typescript/${name}.test.ts`)
     .sort();
-  const discovered = names
+  const discovered = validNames
     .filter(
       (name) =>
         !explicitHostedArtiumTests.has(name) &&
@@ -109,6 +123,7 @@ export function discoverNativeTests(
       .map(mapTestFile),
     unreachable,
     unexpectedArtium,
+    invalidNames,
   };
 }
 
@@ -284,17 +299,26 @@ function main(): void {
 
   const installation = complete || slice === "S12";
   const netnsTier = !rtr && !installation;
-  const testFile = (name: string): string =>
-    fileURLToPath(
-      new URL(`../../tests/typescript/${name}.test.js`, import.meta.url),
-    );
+  const testFile = resolveBuiltTestFile;
   const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
   const discoveredNative = complete
     ? discoverNativeTests(repoRoot, testFile)
-    : { extra: [], extraTimed: [], unreachable: [], unexpectedArtium: [] };
+    : {
+        extra: [],
+        extraTimed: [],
+        unreachable: [],
+        unexpectedArtium: [],
+        invalidNames: [],
+      };
   if (discoveredNative.unreachable.length > 0) {
     console.error(
       `${slice}: unreachable test file(s) outside tests/typescript/*.test.ts: ${discoveredNative.unreachable.join(", ")}`,
+    );
+    process.exit(1);
+  }
+  if (discoveredNative.invalidNames.length > 0) {
+    console.error(
+      `${slice}: invalid test filename(s) (must match [a-z0-9._-]): ${discoveredNative.invalidNames.join(", ")}`,
     );
     process.exit(1);
   }
@@ -343,6 +367,7 @@ function main(): void {
       extra: complete && native ? discoveredNative.extra : [],
       extraTimed: complete && native ? discoveredNative.extraTimed : [],
       netns: netnsTier && native ? testFile("netns") : undefined,
+      primitive: rtr && native ? testFile("native-filesystem") : undefined,
     };
   });
   const harness = fileURLToPath(
@@ -363,12 +388,14 @@ function main(): void {
     extraTimed,
     serialPrimary,
     netns,
+    primitive,
   } of deliveries) {
     for (const file of tests) checkTestFile(file, !serialPrimary);
     for (const file of timed) checkTestFile(file, false);
     for (const file of extra) checkTestFile(file, true);
     for (const file of extraTimed) checkTestFile(file, false);
     if (netns) checkTestFile(netns, false);
+    if (primitive) checkTestFile(primitive, true);
   }
   if (complete) {
     for (const [script, ...arguments_] of [
