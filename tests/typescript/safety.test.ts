@@ -162,6 +162,126 @@ test("host list emits device network and product fields without dropping existin
     mac_address: "00:00:5E:00:53:11",
   });
 });
+test("detection show prints account, file, and description alert fields", async () => {
+  reset();
+  const sha256 = "a".repeat(64);
+  recordedResponse("PostEntitiesAlertsV2", 200, {
+    errors: [],
+    resources: [
+      {
+        composite_id: "ldt:synthetic-agent-01:2081",
+        product: "epp",
+        severity: 70,
+        severity_name: "High",
+        tactic: "Execution",
+        technique: "Command and Scripting Interpreter",
+        status: "new",
+        created_timestamp: "2026-12-01T10:00:00Z",
+        device: {
+          device_id: "synthetic-agent-01",
+          hostname: "WIN-WKSTN-01",
+        },
+        user_name: "synthetic-operator",
+        user_id: "S-1-5-21-0000000000-0000000000-0000000000-1001",
+        logon_domain: "SYNTHETIC",
+        filename: "synthetic-tool.exe",
+        filepath: "C:\\Synthetic\\synthetic-tool.exe",
+        sha256,
+        cmdline: "synthetic-tool.exe --run",
+        description: "Synthetic process execution alert description.",
+      },
+    ],
+  });
+  const result = await run([
+    "detection",
+    "show",
+    "ldt:synthetic-agent-01:2081",
+    "--full",
+  ]);
+  assert.equal(result.code, 0, result.stdout);
+  const output = decode(result.stdout) as {
+    detection: Record<string, unknown>;
+    help?: string[];
+  };
+  assert.deepEqual(output.detection, {
+    id: "ldt:synthetic-agent-01:2081",
+    severity: "High (70)",
+    tactic: "Execution",
+    technique: "Command and Scripting Interpreter",
+    hostname: "WIN-WKSTN-01",
+    device_id: "synthetic-agent-01",
+    product: "epp",
+    user_name: "synthetic-operator",
+    user_id: "S-1-5-21-0000000000-0000000000-0000000000-1001",
+    logon_domain: "SYNTHETIC",
+    status: "new",
+    first_seen: "2026-12-01T10:00:00Z",
+    filename: "synthetic-tool.exe",
+    filepath: "C:\\Synthetic\\synthetic-tool.exe",
+    sha256,
+    cmdline: "synthetic-tool.exe --run",
+    description: "Synthetic process execution alert description.",
+  });
+  assert.equal(output.help, undefined);
+});
+test("detection show truncates long description by default and expands with --full", async () => {
+  const longDescription = "D".repeat(900);
+  const alertBody = {
+    errors: [],
+    resources: [
+      {
+        composite_id: "ldt:synthetic-agent-01:2082",
+        product: "epp",
+        severity: 50,
+        severity_name: "Medium",
+        tactic: "Discovery",
+        technique: "System Information Discovery",
+        status: "new",
+        created_timestamp: "2026-12-01T10:05:00Z",
+        device: {
+          device_id: "synthetic-agent-01",
+          hostname: "WIN-WKSTN-02",
+        },
+        user_name: "synthetic-operator",
+        description: longDescription,
+      },
+    ],
+  };
+  reset();
+  recordedResponse("PostEntitiesAlertsV2", 200, alertBody);
+  const previewResult = await run([
+    "detection",
+    "show",
+    "ldt:synthetic-agent-01:2082",
+  ]);
+  assert.equal(previewResult.code, 0, previewResult.stdout);
+  const previewOutput = decode(previewResult.stdout) as {
+    detection: Record<string, unknown>;
+    help?: string[];
+  };
+  assert.match(
+    String(previewOutput.detection.description),
+    /truncated, 900 chars total/,
+  );
+  assert.deepEqual(previewOutput.help, [
+    "Run `falcon-axi detection show ldt:synthetic-agent-01:2082 --full` to see the complete description",
+  ]);
+  reset();
+  recordedResponse("PostEntitiesAlertsV2", 200, alertBody);
+  const fullResult = await run([
+    "detection",
+    "show",
+    "ldt:synthetic-agent-01:2082",
+    "--full",
+  ]);
+  assert.equal(fullResult.code, 0, fullResult.stdout);
+  const fullOutput = decode(fullResult.stdout) as {
+    detection: Record<string, unknown>;
+    help?: string[];
+  };
+  assert.equal(fullOutput.detection.description, longDescription);
+  assert.equal(fullOutput.help, undefined);
+});
 for (const entry of [
   {
     operation: "GetQueriesAlertsV2",

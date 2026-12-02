@@ -371,8 +371,8 @@
   },
   {
     "name": "detection-show-identity",
-    "definitionSha256": "cdb12e9ef25d958cc0219acd70a6f8655c476a390b642a7203fc12648f21a2bf",
-    "expectedSha256": "948c759de757e0e0057bcba903999162abc6f7bdbe89a169659008a10ebb6fc2"
+    "definitionSha256": "849c39b063449a3c1a781b91b605feb77a3fa6ff09b822eef24cb11eb921fc60",
+    "expectedSha256": "c1f2571cc7d5bd3c4ad1332ca575b0731a25cb8c23f6248b6f74b0c3d92d5bd8"
   },
   {
     "name": "detection-show-not-found",
