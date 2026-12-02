@@ -1,5 +1,6 @@
 {
   "name": "detection-show-identity",
+  "change_reason": "detection show now prints user_name, user_id, logon_domain, filename, filepath, sha256, and description when present on the alert entity (docs/design/v1.md section 10.2).",
   "argv": [
     "detection",
     "show",

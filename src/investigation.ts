@@ -547,15 +547,38 @@ export async function investigate(
     if (account(record)) detail.account = account(record);
     if (text(record.source_account_object_guid))
       detail.account_id = record.source_account_object_guid;
+    if (text(record.user_name)) detail.user_name = record.user_name;
+    if (text(record.user_id)) detail.user_id = record.user_id;
+    if (text(record.logon_domain)) detail.logon_domain = record.logon_domain;
     Object.assign(detail, {
       status: text(record.status) ?? "unknown",
       first_seen: text(record.created_timestamp) ?? "unknown",
     });
-    if (text(record.cmdline)) detail.cmdline = preview(record.cmdline);
-    if (shortened)
+    if (text(record.filename)) detail.filename = record.filename;
+    if (text(record.filepath)) detail.filepath = record.filepath;
+    if (text(record.sha256)) detail.sha256 = record.sha256;
+    let cmdlineShortened = false;
+    if (text(record.cmdline)) {
+      detail.cmdline = preview(record.cmdline);
+      cmdlineShortened = shortened;
+    }
+    let descriptionShortened = false;
+    if (text(record.description)) {
+      shortened = false;
+      detail.description = preview(record.description);
+      descriptionShortened = shortened;
+    }
+    if (cmdlineShortened || descriptionShortened) {
+      const target =
+        cmdlineShortened && descriptionShortened
+          ? "fields"
+          : cmdlineShortened
+            ? "command line"
+            : "description";
       help.push(
-        `Run \`falcon-axi detection show ${id} --full\` to see the complete command line`,
+        `Run \`falcon-axi detection show ${id} --full\` to see the complete ${target}`,
       );
+    }
     const subject = text(record.source_account_object_guid) ?? account(record);
     if (subject && /^[A-Za-z0-9._@$-]{1,256}$/.test(subject))
       help.push(
