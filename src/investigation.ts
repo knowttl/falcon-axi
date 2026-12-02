@@ -728,7 +728,7 @@ export async function investigate(
   }
   if (name === "process show") {
     const result = await read("entities_processes", { ids: [id] });
-    if (!Array.isArray(result.body) || result.rows.some((row) => !object(row)))
+    if (result.rows.some((row) => !object(row)))
       invalid("Falcon returned malformed process details");
     if (!result.rows.length)
       throw new CliError("NOT_FOUND", "no process matched that identifier", [
