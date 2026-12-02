@@ -717,7 +717,7 @@ for (const entry of [
   {
     args: ["process", "show", "pid:00000000000000000000000000000001:1234"],
     operation: "entities_processes",
-    body: { resources: [] },
+    body: { resources: [null] },
     expected: "UPSTREAM_ERROR",
   },
   {
@@ -785,4 +785,89 @@ for (const entry of [
     };
     assert.equal(value.code, "SCOPE_DENIED");
     assert.deepEqual(value.required_scopes, [entry.scope]);
+  });
+
+test("process show reads a standard Falcon resources envelope", async () => {
+  reset();
+  const processId = "pid:00000000000000000000000000000001:1234";
+  const record = {
+    command_line: "synthetic-child.exe --example",
+    device_id: "00000000000000000000000000000001",
+    file_name: "synthetic-child.exe",
+    process_id: processId,
+    process_id_local: "4321",
+    start_timestamp: "2026-01-01T00:00:00Z",
+    start_timestamp_raw: "134116992000000000",
+    stop_timestamp: "2026-01-01T00:01:00Z",
+    stop_timestamp_raw: "134116992600000000",
+  };
+  recordedResponse("entities_processes", 200, {
+    meta: { query_time: 0.01, powered_by: "synthetic" },
+    resources: [record],
+    errors: [],
+  });
+  const result = await run(["process", "show", processId]);
+  assert.equal(result.code, 0, result.stdout);
+  assert.deepEqual(decode(result.stdout), { process: record });
+});
+
+test("process show returns NOT_FOUND for an empty resources envelope", async () => {
+  reset();
+  const processId = "pid:00000000000000000000000000000001:1234";
+  recordedResponse("entities_processes", 200, {
+    meta: { query_time: 0.01 },
+    resources: [],
+    errors: [],
+  });
+  const result = await run(["process", "show", processId]);
+  assert.equal(result.code, 1);
+  assert.match(result.stdout, /code: NOT_FOUND/);
+  assert.match(
+    result.stdout,
+    /falcon-axi ioc processes <type:value> --host <device_id>/,
+  );
+});
+
+for (const entry of [
+  {
+    label: "errors alongside resources",
+    body: {
+      meta: { query_time: 0.01 },
+      resources: [
+        {
+          process_id: "pid:00000000000000000000000000000001:1234",
+          file_name: "synthetic-child.exe",
+        },
+      ],
+      errors: [{ message: "synthetic partial failure" }],
+    },
+  },
+  {
+    label: "mismatched process_id in resources envelope",
+    body: {
+      meta: { query_time: 0.01 },
+      resources: [
+        {
+          process_id: "pid:00000000000000000000000000000001:9999",
+          file_name: "synthetic-child.exe",
+        },
+      ],
+      errors: [],
+    },
+  },
+  {
+    label: "object without resources array",
+    body: { meta: { query_time: 0.01 }, errors: [] },
+  },
+])
+  test(`process show rejects malformed envelope: ${entry.label}`, async () => {
+    reset();
+    recordedResponse("entities_processes", 200, entry.body);
+    const result = await run([
+      "process",
+      "show",
+      "pid:00000000000000000000000000000001:1234",
+    ]);
+    assert.equal(result.code, 1);
+    assert.match(result.stdout, /code: UPSTREAM_ERROR/);
   });
