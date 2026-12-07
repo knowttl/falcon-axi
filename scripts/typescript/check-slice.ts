@@ -60,6 +60,8 @@ const alreadyCoveredNative = new Set<string>([
   ...s13NativeBuiltIn,
 ]);
 
+const selectedTestFile = /^tests\/typescript\/[^/]+\.test\.ts$/;
+
 function walkTestFiles(root: string, directory: string): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -86,11 +88,9 @@ export function discoverNativeTests(
   invalidNames: string[];
 } {
   const all = walkTestFiles(root, root);
-  const unreachable = all.filter(
-    (file) => !/^tests\/typescript\/[^/]+\.test\.ts$/.test(file),
-  );
+  const unreachable = all.filter((file) => !selectedTestFile.test(file));
   const names = all
-    .filter((file) => /^tests\/typescript\/[^/]+\.test\.ts$/.test(file))
+    .filter((file) => selectedTestFile.test(file))
     .map((file) =>
       file.replace(/^tests\/typescript\//, "").replace(/\.test\.ts$/, ""),
     );

@@ -56,3 +56,14 @@ export function pastedBstackProblem(text: string): string | undefined {
     return `AGENTS.md contains the marker ${rulesMarker}`;
   return undefined;
 }
+
+export function forbiddenLineProblem(
+  text: string,
+  forbidden: string,
+): string | undefined {
+  const needle = forbidden.toLowerCase();
+  const line = text.split("\n").find((l) => l.toLowerCase().includes(needle));
+  return line === undefined
+    ? undefined
+    : `AGENTS.md contains the forbidden line: ${forbidden}`;
+}

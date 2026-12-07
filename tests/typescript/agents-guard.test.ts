@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   budgetProblem,
+  forbiddenLineProblem,
   nonNegotiableTitles,
   pastedBstackProblem,
   pointerLines,
@@ -89,5 +90,25 @@ test("AGENTS.md links only to files that exist", () => {
 });
 
 test("AGENTS.md omits the forbidden line: Tests are never required first", () => {
-  assert.equal(agents.includes("Tests are never required first"), false);
+  assert.equal(
+    forbiddenLineProblem(agents, "Tests are never required first"),
+    undefined,
+  );
+});
+
+test("a forbidden line is caught whatever its case or surrounding words", () => {
+  const forbidden = "Tests are never required first";
+  assert.match(
+    forbiddenLineProblem(`${forbidden}\n`, forbidden) ?? "",
+    /forbidden/,
+  );
+  assert.match(
+    forbiddenLineProblem(`- TESTS ARE NEVER REQUIRED FIRST.\n`, forbidden) ??
+      "",
+    /forbidden/,
+  );
+  assert.equal(
+    forbiddenLineProblem("Tests are required first\n", forbidden),
+    undefined,
+  );
 });
