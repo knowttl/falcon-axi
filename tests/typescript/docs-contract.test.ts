@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -8,7 +9,7 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { DESCRIPTION, commands } from "../../src/metadata.js";
 import { linkProblems } from "./docs-links.js";
@@ -139,3 +140,71 @@ for (const [drift, mutate] of Object.entries(drifts))
     assert.notEqual(mutated, committedReference());
     assert.notEqual(mutated, generatedReference());
   });
+
+function withGeneratorScratch(
+  fn: (scratch: string, generator: string) => void,
+): void {
+  const scratch = mkdtempSync(join(tmpdir(), "falcon-generator-"));
+  try {
+    for (const path of [
+      ".typescript-build/src",
+      "scripts/typescript",
+      "skills/falcon-axi",
+      "docs/commands.md",
+      "package.json",
+      "artium-invocations.json",
+      ".typescript-build/scripts/typescript/generate.js",
+    ]) {
+      mkdirSync(dirname(join(scratch, path)), { recursive: true });
+      cpSync(resolve(path), join(scratch, path), { recursive: true });
+    }
+    fn(
+      scratch,
+      join(scratch, ".typescript-build/scripts/typescript/generate.js"),
+    );
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+for (const [drift, mutate] of Object.entries(drifts))
+  test(`generate --check rejects a ${drift} command row and leaves the file untouched`, () => {
+    withGeneratorScratch((scratch, generator) => {
+      const target = join(scratch, "docs/commands.md");
+      const original = readFileSync(target, "utf8");
+      const drifted = mutate(original);
+      assert.notEqual(drifted, original);
+      writeFileSync(target, drifted);
+      const run = (...args: string[]) =>
+        spawnSync(process.execPath, [generator, ...args], { encoding: "utf8" });
+      const checked = run("--check");
+      assert.equal(checked.status, 1, checked.stdout);
+      assert.match(
+        checked.stderr,
+        /Generated content is stale: docs\/commands\.md/,
+      );
+      assert.equal(readFileSync(target, "utf8"), drifted);
+      assert.equal(run().status, 0);
+      assert.equal(readFileSync(target, "utf8"), original);
+      assert.equal(run("--check").status, 0);
+    });
+  });
+
+test("command table rows keep positional arguments in code and omit the internal N4 marker", () => {
+  const expectedRows = [
+    "| `detection show <id>` | the full detail for one detection |",
+    "| `host show <device id>` | the full detail for one host |",
+  ];
+  const tableOf = (text: string): string =>
+    text
+      .split("<!-- commands:start -->")[1]!
+      .split("<!-- commands:end -->")[0]!;
+  for (const table of [
+    tableOf(committedReference()),
+    tableOf(generatedReference()),
+  ]) {
+    for (const row of expectedRows)
+      assert.ok(table.split("\n").includes(row), row);
+    assert.equal(table.includes("(N4)"), false);
+  }
+});
