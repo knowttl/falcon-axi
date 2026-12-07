@@ -108,6 +108,31 @@ test("verify discovers extra native tests and rejects unlisted -artium or unreac
   );
 });
 
+test("verify rejects test-named files outside the discovery pattern and inside helper folders", () => {
+  for (const file of [
+    "tests/scratch.node.ts",
+    "tests/support/scratch.node.ts",
+    "tests/fixtures/scratch.test.ts",
+    "tests/fixtures/scratch.spec.ts",
+    "tests/typescript/scratch.spec.ts",
+    "tests/typescript/scratch.node.ts",
+  ])
+    withTempRepo({ [file]: "export {};\n" }, (repo) => {
+      assert.deepEqual(discoverNativeTests(repo).unreachable, [file], file);
+    });
+
+  withTempRepo(
+    {
+      "tests/typescript/plain.test.ts": "export {};\n",
+      "tests/typescript/helper.ts": "export {};\n",
+      "tests/support/helper.ts": "export {};\n",
+    },
+    (repo) => {
+      assert.deepEqual(discoverNativeTests(repo).unreachable, []);
+    },
+  );
+});
+
 test("verify rejects URL-escaped test filenames and never URL-decodes test paths", () => {
   assert.equal(basename(resolveBuiltTestFile("%72aw")), "%72aw.test.js");
 

@@ -66,7 +66,7 @@ function walkTestFiles(root: string, directory: string): string[] {
     if (entry.isDirectory()) {
       if (ignoredWalkDirs.has(entry.name)) continue;
       found.push(...walkTestFiles(root, join(directory, entry.name)));
-    } else if (/\.test\.(?:ts|js|mts|cts)$/.test(entry.name)) {
+    } else if (/\.(?:test|spec|node)\.(?:ts|js|mts|cts)$/.test(entry.name)) {
       found.push(
         relative(root, join(directory, entry.name)).replaceAll("\\", "/"),
       );
