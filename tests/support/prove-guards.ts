@@ -267,6 +267,32 @@ const proofs: Proof[] = [
       'description.replace(" (N4)", "").replace("counts of detections by severity", "outdated purpose")',
     ),
   },
+  ...["missing", "extra", "stale"].map(
+    (drift): Proof => ({
+      file: "docs-contract",
+      test: `generate --check rejects a ${drift} command row and leaves the file untouched`,
+      target: gen,
+      mutation: "generate --check never reports stale content",
+      mutate: swap(
+        'if (readFileSync(destination, "utf8") !== content)',
+        "if (false)",
+      ),
+    }),
+  ),
+  {
+    file: "docs-contract",
+    test: "command table rows keep positional arguments in code and omit the internal N4 marker",
+    target: gen,
+    mutation: "generator stops lifting the positional argument into the label",
+    mutate: swap("/^(<[^>]+>)\\s+/", "/^(<[^>]+>)\\s+$/"),
+  },
+  {
+    file: "docs-contract",
+    test: "command table rows keep positional arguments in code and omit the internal N4 marker",
+    target: gen,
+    mutation: "generator keeps the internal N4 marker",
+    mutate: swap('.replace(" (N4)", "")', ""),
+  },
 ];
 
 const root = resolve(import.meta.dirname, "../..");
