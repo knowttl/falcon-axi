@@ -20,6 +20,7 @@ interface Proof {
 
 const guard = "tests/typescript/agents-guard.ts";
 const agents = "AGENTS.md";
+const gen = "scripts/typescript/generate.ts";
 const swap = (from: string, to: string) => (text: string) => {
   if (!text.includes(from)) throw new Error(`mutation anchor missing: ${from}`);
   return text.replace(from, to);
@@ -209,10 +210,61 @@ const proofs: Proof[] = [
     file: "test-selective",
     test: "verify rejects test-named files outside the discovery pattern and inside helper folders",
     target: "scripts/typescript/check-slice.ts",
-    mutation: "restore the .test.ts-only walk pattern",
+    mutation: "inspect only the last dot-separated part",
+    mutate: swap(".slice(1, -1)", ".slice(-1)"),
+  },
+  {
+    file: "test-selective",
+    test: "discovery flags compound test-shaped suffixes outside the discovery pattern",
+    target: "scripts/typescript/check-slice.ts",
+    mutation: "inspect only the last dot-separated part",
+    mutate: swap(".slice(1, -1)", ".slice(-1)"),
+  },
+  {
+    file: "docs-contract",
+    test: "link targets must be files, not directories",
+    target: "tests/typescript/docs-links.ts",
+    mutation: "accept any existing target, directories included",
     mutate: swap(
-      "/\\.(?:test|spec|node)\\.[A-Za-z0-9]+$/",
-      "/\\.test\\.(?:ts|js|mts|cts)$/",
+      "statSync(target, { throwIfNoEntry: false })?.isFile()",
+      "statSync(target, { throwIfNoEntry: false })",
+    ),
+  },
+  {
+    file: "docs-contract",
+    test: "docs/commands.md equals the generated command reference byte for byte",
+    target: "docs/commands.md",
+    mutation: "rename the host list row",
+    mutate: swap("| `host list` |", "| `host lst` |"),
+  },
+  {
+    file: "docs-contract",
+    test: "a missing command row differs from the generated reference",
+    target: gen,
+    mutation: "generator omits the host list row",
+    mutate: swap(
+      "...commands.map((command) =>",
+      '...commands.filter((command) => command.name !== "host list").map((command) =>',
+    ),
+  },
+  {
+    file: "docs-contract",
+    test: "a extra command row differs from the generated reference",
+    target: gen,
+    mutation: "generator emits an unshipped row",
+    mutate: swap(
+      '    "<!-- commands:end -->",',
+      '    "| `unshipped` | invalid |",\n    "<!-- commands:end -->",',
+    ),
+  },
+  {
+    file: "docs-contract",
+    test: "a stale command row differs from the generated reference",
+    target: gen,
+    mutation: "generator emits an outdated purpose",
+    mutate: swap(
+      'description.replace(" (N4)", "")',
+      'description.replace(" (N4)", "").replace("counts of detections by severity", "outdated purpose")',
     ),
   },
 ];
