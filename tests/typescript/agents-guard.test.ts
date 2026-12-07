@@ -52,6 +52,12 @@ test("pasted test-quality rules fail without any HTML comment", () => {
   assert.match(pastedBstackProblem(pasted) ?? "", /test-quality rules/);
 });
 
+test("exactly two pasted test-quality sentences fail and one passes", () => {
+  const two = `${testQualitySentences[1]}\n${testQualitySentences[4]}\n`;
+  assert.match(pastedBstackProblem(two) ?? "", /test-quality rules/);
+  assert.equal(pastedBstackProblem(`${testQualitySentences[1]}\n`), undefined);
+});
+
 test("two pasted Non-negotiable lines fail and one passes", () => {
   const two = `1. **${nonNegotiableTitles[0]}** Restate the goal.\n2. **${nonNegotiableTitles[1]}** Stop at the top.\n`;
   assert.match(pastedBstackProblem(two) ?? "", /Non-negotiables/);

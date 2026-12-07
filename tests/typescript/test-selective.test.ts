@@ -116,6 +116,9 @@ test("verify rejects test-named files outside the discovery pattern and inside h
     "tests/fixtures/scratch.spec.ts",
     "tests/typescript/scratch.spec.ts",
     "tests/typescript/scratch.node.ts",
+    "tests/scratch.node.mjs",
+    "tests/fixtures/scratch.spec.json",
+    "tests/support/scratch.test.py",
   ])
     withTempRepo({ [file]: "export {};\n" }, (repo) => {
       assert.deepEqual(discoverNativeTests(repo).unreachable, [file], file);
