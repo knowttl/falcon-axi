@@ -75,7 +75,7 @@ The generated command reference in `docs/commands.md` is the authoritative list 
 no help text, suggestion, or skill may advertise an unshipped command.
 `pnpm run verify` is the single local entry point for the complete offline required-check set.
 It runs TypeScript compilation, formatting, architecture and generated checks, package artifact checks, and the cumulative native suite with network isolation.
-The [TypeScript build notes](docs/design/v1-typescript.md#build-and-offline-verification) own the native and Artium isolation rules.
+The [TypeScript build notes](design/v1-typescript.md#build-and-offline-verification) own the native and Artium isolation rules.
 The Python test files remain frozen safety-ledger provenance and are read as bytes, never executed by this gate.
 `tests/golden/` is the recorded-invocation gate; `docs/design/v1-python.md` §5 owns its comparison contract and release-version exception.
 Its stage 1 scenarios are also the cross-language parity gate, because the TypeScript stage 1 this port
@@ -120,7 +120,7 @@ The final-coverage check allows exactly those two workflow files and rejects `FA
 
 Every agent-facing surface in this repo follows the AXI standard (TOON on stdout, minimal schemas, structured
 errors on stdout, content-first home view, fail-loud on unknown flags).
-Read the `axi` skill at `~/.agents/skills/axi/SKILL.md` and the TOON spec it points to before building or
+Read the `axi` skill and the TOON spec it points to before building or
 reviewing any CLI behavior here.
 `azure-axi` and `awx-axi` are the sibling references for these patterns; `docs/design/v1.md` §18 lists where
 their assumptions do **not** transfer to Falcon.
