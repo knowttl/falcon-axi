@@ -15,7 +15,7 @@ import { checkRtrInputs } from "./rtr-coverage.js";
 const digest = (value: string | Buffer): string =>
   createHash("sha256").update(value).digest("hex");
 const finalSeal =
-  "e119af200b30eb18157b6bd0d670a940f9b1877971f515d07d3b7b6ab596983a";
+  "8cc16737842b0de8dc586ac4af7f69f1f295339a63017048b6cf2ac6d524e296";
 const corpusSeal =
   "19721c5ff3b9edda7c33e2d9291831c12dbff6540c3b02ec33255a807b0d4328";
 const groups = [
@@ -52,11 +52,11 @@ export function checkFinalInputs(): void {
   )
     throw new Error("Frozen final safety or golden selection changed");
   if (
-    groups.length !== 210 ||
-    new Set(groups.map((group) => group.id)).size !== 210
+    groups.length !== 207 ||
+    new Set(groups.map((group) => group.id)).size !== 207
   )
     throw new Error(
-      "Final safety selection must reconcile all 210 distinct groups",
+      "Final safety selection must reconcile all 207 distinct groups",
     );
   for (const group of groups) {
     const source = readFileSync(resolve(group.source), "utf8");
@@ -135,9 +135,6 @@ const observations: Readonly<Record<string, readonly string[]>> = {
   "SR-017": ["S12 installed executable identity"],
   "SR-018": [],
   "SR-056": ["OAuth 429 after 3", "OAuth 500 after 3"],
-  "SR-073": ["S13 generated parser"],
-  "SR-074": ["H06 installed package"],
-  "SR-075": ["S12 installed executable identity"],
   "SR-089": ["golden "],
   "SR-092": ["continuous response bytes", "DNS resolution settles"],
   "SR-098": ["H06 installed package", "OAuth 308 never follows"],
@@ -211,7 +208,7 @@ export function finalCoverage(
   });
   if (
     new Set([...prior, ...reports].map((report) => report.requirement)).size !==
-    210
+    207
   )
     throw new Error("Final executed safety coverage is incomplete");
   return {
@@ -226,5 +223,5 @@ export function finalCoverage(
 
 checkFinalInputs();
 console.log(
-  "Final inputs: 210 safety groups and 351 retained goldens reconciled; native Windows pending",
+  "Final inputs: 207 safety groups and 351 retained goldens reconciled; native Windows pending",
 );

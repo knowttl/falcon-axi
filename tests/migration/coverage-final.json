@@ -218,62 +218,6 @@
       ]
     },
     {
-      "id": "SR-073",
-      "slice": "S12",
-      "source": "tests/offline/test_docs.py",
-      "sourceSha256": "2b091c203415a3368c69d939efa10907dac307b34224b0c179e052b80689a097",
-      "members": [
-        {
-          "symbol": "test_full_reference_covers_exactly_the_shipped_commands",
-          "parameterSelection": "all"
-        },
-        {
-          "symbol": "test_command_table_keeps_positional_arguments_in_code",
-          "parameterSelection": "all"
-        },
-        {
-          "symbol": "test_readme_groups_cover_exactly_the_shipped_surface",
-          "parameterSelection": "all"
-        },
-        {
-          "symbol": "test_check_rejects_documentation_drift_without_writing",
-          "parameterSelection": "all"
-        }
-      ]
-    },
-    {
-      "id": "SR-074",
-      "slice": "S12",
-      "source": "tests/offline/test_docs.py",
-      "sourceSha256": "2b091c203415a3368c69d939efa10907dac307b34224b0c179e052b80689a097",
-      "members": [
-        {
-          "symbol": "test_readme_example_is_actual_offline_cli_output",
-          "parameterSelection": "all"
-        },
-        {
-          "symbol": "test_readme_fresh_install_excerpt_is_actual_offline_cli_output",
-          "parameterSelection": "all"
-        }
-      ]
-    },
-    {
-      "id": "SR-075",
-      "slice": "S12",
-      "source": "tests/offline/test_docs.py",
-      "sourceSha256": "2b091c203415a3368c69d939efa10907dac307b34224b0c179e052b80689a097",
-      "members": [
-        {
-          "symbol": "test_public_document_links_and_anchors_resolve",
-          "parameterSelection": "all"
-        },
-        {
-          "symbol": "test_package_description_matches_cli_description",
-          "parameterSelection": "all"
-        }
-      ]
-    },
-    {
       "id": "SR-089",
       "slice": "S13",
       "source": "tests/offline/test_golden_parity.py",

@@ -16,7 +16,7 @@ import {
 } from "../../src/metadata.js";
 import { HOME_GUIDANCE } from "../../src/skill.js";
 import { operation } from "../../src/transport/operations.js";
-import { document } from "../../src/transport/search-authority.js";
+import documents from "../../src/transport/documents.json" with { type: "json" };
 import help from "../../src/help.json" with { type: "json" };
 import searchHelp from "../../src/search-help.json" with { type: "json" };
 
@@ -85,11 +85,11 @@ for (const spec of commands)
       "identity timeline",
       "identity assessment",
     ].includes(spec.name)
-      ? document(
-          spec.name === "identity list"
+      ? documents[
+          (spec.name === "identity list"
             ? "identity_list"
-            : spec.name.replace(" ", "_"),
-        ).readScopes
+            : spec.name.replace(" ", "_")) as keyof typeof documents
+        ].readScopes
       : []),
   ])) {
     const names = scopeGroups.get(scope) ?? [];
