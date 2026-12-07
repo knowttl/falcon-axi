@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 export function linkProblems(source: string, text: string): string[] {
@@ -7,7 +7,7 @@ export function linkProblems(source: string, text: string): string[] {
     if (link!.includes("://")) continue;
     const [path = "", anchor] = link!.split("#");
     const target = path ? resolve(dirname(source), decodeURI(path)) : source;
-    if (!existsSync(target)) {
+    if (!statSync(target, { throwIfNoEntry: false })?.isFile()) {
       problems.push(link!);
       continue;
     }
