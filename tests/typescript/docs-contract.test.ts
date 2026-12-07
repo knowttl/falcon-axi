@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { DESCRIPTION, commands } from "../../src/metadata.js";
+import { linkProblems } from "./docs-links.js";
 
 const read = (path: string): string => readFileSync(resolve(path), "utf8");
 
@@ -63,27 +72,7 @@ for (const name of [
   "docs/design/README.md",
 ])
   test(`public document links and anchors resolve in ${name}`, () => {
-    const source = resolve(name);
-    for (const [, link] of read(name).matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
-      if (link!.includes("://")) continue;
-      const [path = "", anchor] = link!.split("#");
-      const target = path ? resolve(dirname(source), decodeURI(path)) : source;
-      assert.ok(existsSync(target), `${name}: ${link}`);
-      if (anchor) {
-        const content = readFileSync(target, "utf8");
-        const slugs = new Set(
-          [...content.matchAll(/^#+ (.+)$/gm)].map((match) =>
-            match[1]!
-              .toLowerCase()
-              .replace(/[^\w\- ]/g, "")
-              .replaceAll(" ", "-"),
-          ),
-        );
-        for (const match of content.matchAll(/<a id="([^"]+)"/g))
-          slugs.add(match[1]!);
-        assert.ok(slugs.has(anchor), `${name}: ${link}`);
-      }
-    }
+    assert.deepEqual(linkProblems(resolve(name), read(name)), []);
   });
 
 for (const name of ["AGENTS.md", "docs/agent-notes.md"])
@@ -91,4 +80,62 @@ for (const name of ["AGENTS.md", "docs/agent-notes.md"])
     const text = read(name);
     for (const fragment of ["/home/", "/Users/", "~/.agents", "~/.claude"])
       assert.equal(text.includes(fragment), false, `${name}: ${fragment}`);
+  });
+
+test("link targets must be files, not directories", () => {
+  const dir = mkdtempSync(join(tmpdir(), "falcon-links-"));
+  try {
+    mkdirSync(join(dir, "folder"));
+    writeFileSync(join(dir, "real.md"), "# Real\n");
+    const source = join(dir, "README.md");
+    assert.deepEqual(linkProblems(source, "[a](folder)"), ["folder"]);
+    assert.deepEqual(linkProblems(source, "[a](real.md)"), []);
+    assert.deepEqual(linkProblems(source, "[a](missing.md)"), ["missing.md"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const committedReference = (): string => read("docs/commands.md");
+
+function generatedReference(): string {
+  const dir = mkdtempSync(join(tmpdir(), "falcon-reference-"));
+  try {
+    const out = join(dir, "commands.md");
+    const run = spawnSync(
+      process.execPath,
+      [
+        resolve(".typescript-build/scripts/typescript/generate.js"),
+        "--reference-out",
+        out,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    return readFileSync(out, "utf8");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("docs/commands.md equals the generated command reference byte for byte", () => {
+  assert.equal(committedReference(), generatedReference());
+});
+
+const drifts: Record<string, (text: string) => string> = {
+  missing: (text) => text.replace(/^\| `host list` \|.*\n/m, ""),
+  extra: (text) =>
+    text.replace(
+      "<!-- commands:end -->",
+      "| `unshipped` | invalid |\n<!-- commands:end -->",
+    ),
+  stale: (text) =>
+    text.replace("counts of detections by severity", "outdated purpose"),
+};
+
+for (const [drift, mutate] of Object.entries(drifts))
+  test(`a ${drift} command row differs from the generated reference`, () => {
+    const mutated = mutate(committedReference());
+    assert.notEqual(mutated, committedReference());
+    assert.notEqual(mutated, generatedReference());
   });
