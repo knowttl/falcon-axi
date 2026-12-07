@@ -62,13 +62,22 @@ const alreadyCoveredNative = new Set<string>([
 
 const selectedTestFile = /^tests\/typescript\/[^/]+\.test\.ts$/;
 
+const testShapedParts = new Set(["test", "spec", "node"]);
+
+function isTestShaped(name: string): boolean {
+  return name
+    .split(".")
+    .slice(1, -1)
+    .some((part) => testShapedParts.has(part));
+}
+
 function walkTestFiles(root: string, directory: string): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (ignoredWalkDirs.has(entry.name)) continue;
       found.push(...walkTestFiles(root, join(directory, entry.name)));
-    } else if (/\.(?:test|spec|node)\.[A-Za-z0-9]+$/.test(entry.name)) {
+    } else if (isTestShaped(entry.name)) {
       found.push(
         relative(root, join(directory, entry.name)).replaceAll("\\", "/"),
       );
