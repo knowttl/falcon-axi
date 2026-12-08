@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
@@ -40,4 +49,26 @@ function findRetiredGateProblems(root: string): string[] {
 
 test("instruction files and docs do not name the retired gate", () => {
   assert.deepEqual(findRetiredGateProblems(resolve(".")), []);
+});
+
+test("retired gate guard scans every markdown extension and changelog-like guide names", () => {
+  const root = mkdtempSync(join(tmpdir(), "retired-gate-"));
+  try {
+    mkdirSync(join(root, "docs", "design"), { recursive: true });
+    writeFileSync(
+      join(root, "docs", "changelogging-guide.md"),
+      "no-mistakes\n",
+    );
+    writeFileSync(join(root, "docs", "guide.MD"), "no-mistakes\n");
+    writeFileSync(join(root, "docs", "notes.markdown"), "no-mistakes\n");
+    writeFileSync(join(root, "docs", "CHANGELOG.md"), "no-mistakes\n");
+    writeFileSync(join(root, "docs", "design", "old.md"), "no-mistakes\n");
+    assert.deepEqual(findRetiredGateProblems(root).sort(), [
+      "docs/changelogging-guide.md:1",
+      "docs/guide.MD:1",
+      "docs/notes.markdown:1",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
