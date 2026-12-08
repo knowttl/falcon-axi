@@ -58,14 +58,12 @@ test("retired gate guard scans every markdown extension and changelog-like guide
   const root = mkdtempSync(join(tmpdir(), "retired-gate-"));
   try {
     mkdirSync(join(root, "docs", "design"), { recursive: true });
-    writeFileSync(
-      join(root, "docs", "changelogging-guide.md"),
-      "no-mistakes\n",
-    );
-    writeFileSync(join(root, "docs", "guide.MD"), "no-mistakes\n");
-    writeFileSync(join(root, "docs", "notes.markdown"), "no-mistakes\n");
-    writeFileSync(join(root, "docs", "CHANGELOG.md"), "no-mistakes\n");
-    writeFileSync(join(root, "docs", "design", "old.md"), "no-mistakes\n");
+    const sample = ["no", "mistakes"].join("-") + "\n";
+    writeFileSync(join(root, "docs", "changelogging-guide.md"), sample);
+    writeFileSync(join(root, "docs", "guide.MD"), sample);
+    writeFileSync(join(root, "docs", "notes.markdown"), sample);
+    writeFileSync(join(root, "docs", "CHANGELOG.md"), sample);
+    writeFileSync(join(root, "docs", "design", "old.md"), sample);
     assert.deepEqual(findRetiredGateProblems(root).sort(), [
       "docs/changelogging-guide.md:1",
       "docs/guide.MD:1",
