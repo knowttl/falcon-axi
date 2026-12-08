@@ -9,8 +9,8 @@ corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-module
 corepack pnpm run verify
 ```
 
-The maintainer's merge gate runs `corepack pnpm run verify` and an independent review of the pull request.
-To run it with an empty throwaway home directory and no `FALCON_AXI_*` variables, wrap it with `node scripts/isolated-home.mjs corepack pnpm run verify`.
+The maintainer's merge gate runs `corepack pnpm run verify:gate` and an independent review of the pull request.
+`verify:gate` formats changed files and regenerates metadata if that changed anything, then runs `verify` with `FALCON_NETNS_REQUIRED=1`, all with an empty throwaway home directory and no `FALCON_AXI_*` variables.
 
 The gate runs TypeScript compilation, formatting, architecture and generated drift checks, package installation checks, the cumulative native suite, and golden/safety provenance reconciliation.
 GitHub CI installs the locked dependencies and runs the same offline verification on pull requests and pushes to `main`.

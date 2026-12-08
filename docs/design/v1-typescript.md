@@ -45,8 +45,9 @@ Development uses pnpm, pinned by `packageManager` and provided through Corepack,
 Node 25 and later do not bundle Corepack, so install it first with `npm install --global corepack`.
 The runtime and development floor is Node 22.18.0 with no upper bound, the first Node 22 release that runs the TypeScript build scripts without a flag; native Windows evidence remains pending.
 Run `corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false` and `corepack pnpm run verify`.
-The maintainer's merge gate runs `verify` and an independent pull request review.
-`scripts/isolated-home.mjs` can wrap either command to give the run an empty throwaway home directory and remove `FALCON_AXI_*` variables.
+The maintainer's merge gate runs `verify:gate` and an independent pull request review.
+`verify:gate` runs through `scripts/isolated-home.mjs`, which gives each step an empty throwaway home directory and removes `FALCON_AXI_*` variables.
+It formats changed files, regenerates metadata if formatting changed any, and then runs `verify`.
 The verification command runs the cumulative S13 native gate, including the S10 suite, S11 lifecycle, compiled filesystem primitives, S12 installation and hook checks, generated freshness, all 351 goldens, and reconciliation of all 210 retained safety groups.
 The slice runner selects an explicit list of test files for each delivery path based on which files contribute tests under that path's filters, then runs eligible files concurrently in separate Node test processes.
 When a file has no matching tests, Node can run cleanup without running setup, leaving the process hanging.
@@ -89,7 +90,7 @@ It first tries `unshare` with user, network and mount namespaces, brings up loop
 If that setup is unavailable, it tries Docker `--network none` with the image from `scripts/netns.Dockerfile`, the invoking UID and GID, and read-only mounts for the checkout and resolver configuration.
 A cold Docker cache requires an image build, which may fetch the pinned base image and Node archive and install dependencies inside the image.
 If the `unshare` setup fails and Docker cannot start the container, the runner prints a named skip with the reason.
-`FALCON_NETNS_REQUIRED=1` makes that condition a failure, and the pipeline Test command sets it.
+`FALCON_NETNS_REQUIRED=1` makes that condition a failure, and `verify:gate` sets it.
 
 The namespace canary requires an external IP connect to fail with ENETUNREACH in the test process and in an env-stripped child.
 The TCP/TLS stall check requires the listener to receive a TLS ClientHello before the invocation times out, and the HTTP proxy check exercises CONNECT with a successful tunneled TLS read.
