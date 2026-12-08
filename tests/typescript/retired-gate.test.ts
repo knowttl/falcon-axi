@@ -20,7 +20,10 @@ function markdownUnder(root: string, rel: string): string[] {
     const path = `${rel}/${entry.name}`;
     if (entry.isDirectory()) {
       if (path !== "docs/design") found.push(...markdownUnder(root, path));
-    } else if (/\.md$/i.test(entry.name) && !/^CHANGELOG/i.test(entry.name))
+    } else if (
+      /\.(md|markdown)$/i.test(entry.name) &&
+      !/^CHANGELOG(\.[^.]+)?$/i.test(entry.name)
+    )
       found.push(path);
   }
   return found;
