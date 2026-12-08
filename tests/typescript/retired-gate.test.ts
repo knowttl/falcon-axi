@@ -75,3 +75,15 @@ test("retired gate guard scans every markdown extension and changelog-like guide
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("retired gate test file names the gate only in its guard rule", () => {
+  const word = ["no", "mistakes"].join("-");
+  const hits = readFileSync(import.meta.filename, "utf8")
+    .split("\n")
+    .filter((line) => line.toLowerCase().includes(word));
+  assert.deepEqual(hits, [
+    "const gateName = /(?<![.\\w/-])" + word + "(?![\\w-])/i;",
+    '  if (existsSync(join(root, ".' + word + '.yaml")))',
+    '    problems.push(".' + word + '.yaml exists");',
+  ]);
+});
