@@ -45,9 +45,8 @@ Development uses pnpm, pinned by `packageManager` and provided through Corepack,
 Node 25 and later do not bundle Corepack, so install it first with `npm install --global corepack`.
 The runtime and development floor is Node 22.18.0 with no upper bound, the first Node 22 release that runs the TypeScript build scripts without a flag; native Windows evidence remains pending.
 Run `corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false` and `corepack pnpm run verify`.
-The pipeline wraps both in `scripts/isolated-home.mjs`, which gives each run an empty throwaway home directory and removes `FALCON_AXI_*` variables.
-The pipeline Test command formats eligible changed files before running `verify` and records failures from either stage in the validation digest.
-See `test.instructions` in [`.no-mistakes.yaml`](../../.no-mistakes.yaml) for the failure digest and how to use it.
+The maintainer's merge gate runs `verify` and an independent pull request review.
+`scripts/isolated-home.mjs` can wrap either command to give the run an empty throwaway home directory and remove `FALCON_AXI_*` variables.
 The verification command runs the cumulative S13 native gate, including the S10 suite, S11 lifecycle, compiled filesystem primitives, S12 installation and hook checks, generated freshness, all 351 goldens, and reconciliation of all 210 retained safety groups.
 The slice runner selects an explicit list of test files for each delivery path based on which files contribute tests under that path's filters, then runs eligible files concurrently in separate Node test processes.
 When a file has no matching tests, Node can run cleanup without running setup, leaving the process hanging.
@@ -107,7 +106,7 @@ Missing fixtures and unknown or empty selections fail.
 For every slice, the runner launches Artium test processes without an inherited seccomp filter or a network namespace.
 The host delta launches the candidate with its Node runtime rather than either Python launch condition, retaining Node heap limits and the existing termination grace.
 The real client, server, public credential API, private profile writer and runner execute the same installed artifact.
-The configured no-mistakes test deliberately requires only the native offline path.
+The `verify` command deliberately requires only the native offline path.
 Slices merge on their repository gate, including the package-contract and network-denial checks; hosted Artium proof runs once per release or in one nightly batch rather than per slice.
 Final hosted evidence is bound separately to the frozen fixture and final candidate revision.
 Artium hosted proof and the package switch fold once per release candidate rather than per slice.

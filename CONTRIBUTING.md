@@ -9,8 +9,8 @@ corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-module
 corepack pnpm run verify
 ```
 
-To reproduce the validation pipeline, use the commands in [`.no-mistakes.yaml`](.no-mistakes.yaml).
-They use an empty throwaway home directory without `FALCON_AXI_*` variables, and preparation installs a repository-local pnpm shim for nested scripts.
+The maintainer's merge gate runs `corepack pnpm run verify` and an independent review of the pull request.
+To run it with an empty throwaway home directory and no `FALCON_AXI_*` variables, wrap it with `node scripts/isolated-home.mjs corepack pnpm run verify`.
 
 The gate runs TypeScript compilation, formatting, architecture and generated drift checks, package installation checks, the cumulative native suite, and golden/safety provenance reconciliation.
 GitHub CI installs the locked dependencies and runs the same offline verification on pull requests and pushes to `main`.

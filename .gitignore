@@ -36,4 +36,3 @@ node_modules/
 .pnpm-store/
 .typescript-build/
 .install-packed-test-*/
-.no-mistakes/validation-failure-digest.txt
