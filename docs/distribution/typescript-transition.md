@@ -132,7 +132,7 @@ Do not force-push `main`, delete branches, or rewrite existing tags.
 Before opening that PR, create and push one new annotated tag `python-final-v0.9.0` on the last Python main commit, provided that the version is still 0.9.0 and the tag does not already exist.
 If either has changed, recapture the version and choose a fresh matching tag for review; never move or reuse a tag.
 The PR body must record the Python commit, reviewed migration commit/tree, new tag, tree equality check, and validation evidence.
-Use `--base-branch main` for that separate no-mistakes run, with one review round and the offline verification plan.
+Run `corepack pnpm run verify` on that PR and require an independent review before merge.
 
 Merge the cutover with a merge commit so that a reviewed `git revert -m 1 <cutover-merge>` can restore the Python tree while preserving history.
 Do not execute that revert or change registry tags as part of preparation.
