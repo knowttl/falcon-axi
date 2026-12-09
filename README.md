@@ -1,6 +1,6 @@
 # falcon-axi
 
-Work with CrowdStrike Falcon from the shell with compact, structured results for agents and the humans running them.
+Read CrowdStrike Falcon from the shell with compact, structured results for agents and the humans running them.
 
 The TypeScript package provides the `falcon-axi` and `falcon-axi-hook` executables.
 The [distribution record](docs/distribution/typescript-transition.md) preserves the Python rollback proof and separate publication gates.

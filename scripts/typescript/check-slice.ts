@@ -60,13 +60,24 @@ const alreadyCoveredNative = new Set<string>([
   ...s13NativeBuiltIn,
 ]);
 
+const selectedTestFile = /^tests\/typescript\/[^/]+\.test\.ts$/;
+
+const testShapedParts = new Set(["test", "spec", "node"]);
+
+function isTestShaped(name: string): boolean {
+  return name
+    .split(".")
+    .slice(1, -1)
+    .some((part) => testShapedParts.has(part));
+}
+
 function walkTestFiles(root: string, directory: string): string[] {
   const found: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (entry.isDirectory()) {
       if (ignoredWalkDirs.has(entry.name)) continue;
       found.push(...walkTestFiles(root, join(directory, entry.name)));
-    } else if (/\.test\.(?:ts|js|mts|cts)$/.test(entry.name)) {
+    } else if (isTestShaped(entry.name)) {
       found.push(
         relative(root, join(directory, entry.name)).replaceAll("\\", "/"),
       );
@@ -86,11 +97,9 @@ export function discoverNativeTests(
   invalidNames: string[];
 } {
   const all = walkTestFiles(root, root);
-  const unreachable = all.filter(
-    (file) => !/^tests\/typescript\/[^/]+\.test\.ts$/.test(file),
-  );
+  const unreachable = all.filter((file) => !selectedTestFile.test(file));
   const names = all
-    .filter((file) => /^tests\/typescript\/[^/]+\.test\.ts$/.test(file))
+    .filter((file) => selectedTestFile.test(file))
     .map((file) =>
       file.replace(/^tests\/typescript\//, "").replace(/\.test\.ts$/, ""),
     );

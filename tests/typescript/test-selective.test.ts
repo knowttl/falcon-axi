@@ -108,6 +108,62 @@ test("verify discovers extra native tests and rejects unlisted -artium or unreac
   );
 });
 
+test("discovery flags compound test-shaped suffixes outside the discovery pattern", () => {
+  for (const file of [
+    "tests/fixtures/foo.test.d.ts",
+    "tests/support/foo.spec.tsx.snap",
+    "tests/support/foo.node.mjs",
+    "tests/other/foo.test.d.ts",
+    "tests/typescript/foo.test.d.ts",
+    "tests/typescript/foo.spec.tsx.snap",
+    "tests/typescript/foo.node.mjs",
+    "tests/typescript/foo.test.js.map",
+  ])
+    withTempRepo({ [file]: "export {};\n" }, (repo) => {
+      assert.deepEqual(discoverNativeTests(repo).unreachable, [file], file);
+    });
+
+  withTempRepo(
+    {
+      "tests/support/contest.ts": "export {};\n",
+      "tests/support/latest.d.ts": "export {};\n",
+      "tests/support/test.ts": "export {};\n",
+      "native/prebuilds/linux-x64.node": "",
+    },
+    (repo) => {
+      assert.deepEqual(discoverNativeTests(repo).unreachable, []);
+    },
+  );
+});
+
+test("verify rejects test-named files outside the discovery pattern and inside helper folders", () => {
+  for (const file of [
+    "tests/scratch.node.ts",
+    "tests/support/scratch.node.ts",
+    "tests/fixtures/scratch.test.ts",
+    "tests/fixtures/scratch.spec.ts",
+    "tests/typescript/scratch.spec.ts",
+    "tests/typescript/scratch.node.ts",
+    "tests/scratch.node.mjs",
+    "tests/fixtures/scratch.spec.json",
+    "tests/support/scratch.test.py",
+  ])
+    withTempRepo({ [file]: "export {};\n" }, (repo) => {
+      assert.deepEqual(discoverNativeTests(repo).unreachable, [file], file);
+    });
+
+  withTempRepo(
+    {
+      "tests/typescript/plain.test.ts": "export {};\n",
+      "tests/typescript/helper.ts": "export {};\n",
+      "tests/support/helper.ts": "export {};\n",
+    },
+    (repo) => {
+      assert.deepEqual(discoverNativeTests(repo).unreachable, []);
+    },
+  );
+});
+
 test("verify rejects URL-escaped test filenames and never URL-decodes test paths", () => {
   assert.equal(basename(resolveBuiltTestFile("%72aw")), "%72aw.test.js");
 

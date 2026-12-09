@@ -48,7 +48,7 @@ Run `corepack pnpm install --frozen-lockfile --ignore-scripts --config.confirm-m
 The maintainer's merge gate runs `verify:gate` and an independent pull request review.
 `verify:gate` runs through `scripts/isolated-home.mjs`, which gives each step an empty throwaway home directory and removes `FALCON_AXI_*` variables.
 It formats changed files, regenerates metadata if formatting changed any, and then runs `verify`.
-The verification command runs the cumulative S13 native gate, including the S10 suite, S11 lifecycle, compiled filesystem primitives, S12 installation and hook checks, generated freshness, all 351 goldens, and reconciliation of all 210 retained safety groups.
+The verification command runs the cumulative S13 native gate, including the S10 suite, S11 lifecycle, compiled filesystem primitives, S12 installation and hook checks, generated freshness, all 351 goldens, and reconciliation of all 207 retained safety groups.
 The slice runner selects an explicit list of test files for each delivery path based on which files contribute tests under that path's filters, then runs eligible files concurrently in separate Node test processes.
 When a file has no matching tests, Node can run cleanup without running setup, leaving the process hanging.
 The cumulative S01-S10 slices run their selected timing files one at a time after the concurrent tests pass.
