@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { test } from "node:test";
 
-test("every tracked tests/support script is referenced by a required command path", () => {
+test("every tracked support script is referenced by a required command path", () => {
   const listed = spawnSync("git", ["ls-files", "tests/support"], {
     encoding: "utf8",
   });
