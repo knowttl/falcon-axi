@@ -297,6 +297,118 @@ export function parse(argv: string[]): Invocation {
   return invocation;
 }
 
+type WildcardPolicy = {
+  readonly message: string;
+  readonly help: readonly string[];
+  readonly fields?: readonly string[];
+  readonly allowExact?: string;
+};
+
+const wildcardPolicies: Readonly<Record<string, WildcardPolicy>> = {
+  "vuln list": {
+    message: "Spotlight filters do not support wildcards",
+    help: [
+      "Remove the `*` and match an exact value, for example `cve.id:'CVE-2024-3094'`",
+      "Run `falcon-axi vuln list --help` for the filterable fields",
+    ],
+  },
+  "application list": {
+    message:
+      "Application filters do not support wildcards in name, vendor, or version",
+    help: [
+      "Remove the `*` and match an exact value, for example `vendor:'Adobe'` or `name:['A','B']`",
+      "Run `falcon-axi application list --help` for the filterable fields",
+    ],
+    fields: ["name", "vendor", "version"],
+    allowExact: "name:'*'",
+  },
+};
+
+function hasWildcardInFields(
+  filter: string,
+  fields: readonly string[],
+): boolean {
+  let i = 0;
+  const skipQuoted = (quote: string): boolean => {
+    let star = false;
+    i++;
+    while (i < filter.length) {
+      const ch = filter[i]!;
+      if (ch === "\\" && i + 1 < filter.length) {
+        if (filter[i + 1] === "*") star = true;
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        i++;
+        break;
+      }
+      if (ch === "*") star = true;
+      i++;
+    }
+    return star;
+  };
+  while (i < filter.length) {
+    const ch = filter[i]!;
+    if (ch === "'" || ch === '"') {
+      skipQuoted(ch);
+      continue;
+    }
+    if (/[A-Za-z0-9_.]/.test(ch)) {
+      const start = i;
+      while (i < filter.length && /[A-Za-z0-9_.]/.test(filter[i]!)) i++;
+      const field = filter.slice(start, i).toLowerCase();
+      while (i < filter.length && /\s/.test(filter[i]!)) i++;
+      if (filter[i] === ":") {
+        i++;
+        let star = false;
+        while (i < filter.length && /[\s!~*><=]/.test(filter[i]!)) {
+          if (filter[i] === "*") star = true;
+          i++;
+        }
+        if (i < filter.length && filter[i] === "[") {
+          i++;
+          while (i < filter.length && filter[i] !== "]") {
+            const inner = filter[i]!;
+            if (inner === "'" || inner === '"') {
+              if (skipQuoted(inner)) star = true;
+            } else {
+              if (inner === "*") star = true;
+              i++;
+            }
+          }
+          if (i < filter.length && filter[i] === "]") i++;
+        } else if (
+          i < filter.length &&
+          (filter[i] === "'" || filter[i] === '"')
+        ) {
+          if (skipQuoted(filter[i]!)) star = true;
+        } else {
+          while (i < filter.length && !/[\s+,)]/.test(filter[i]!)) {
+            if (filter[i] === "*") star = true;
+            i++;
+          }
+        }
+        if (star && fields.includes(field)) return true;
+      }
+      continue;
+    }
+    i++;
+  }
+  return false;
+}
+
+function validateFqlWildcards(commandName: string, filter: string): void {
+  const policy = wildcardPolicies[commandName];
+  if (!policy) return;
+  if (policy.allowExact !== undefined && filter.trim() === policy.allowExact)
+    return;
+  const rejected = policy.fields
+    ? hasWildcardInFields(filter, policy.fields)
+    : filter.includes("*");
+  if (rejected) throw new CliError("FQL_INVALID", policy.message, policy.help);
+}
+
 export function filterOf(invocation: Invocation): string | undefined {
   const { command, flags } = invocation;
   const terms: string[] = [];
@@ -399,14 +511,7 @@ export function filterOf(invocation: Invocation): string | undefined {
       "Run `falcon-axi vuln list --host <device_id>` for one host's vulnerabilities",
       "Run `falcon-axi vuln list --severity critical --status open` for the fleet's worst",
     ]);
-  if (vuln && terms.join("+").includes("*"))
-    throw new CliError(
-      "FQL_INVALID",
-      "Spotlight filters do not support wildcards",
-      [
-        "Remove the `*` and match an exact value, for example `cve.id:'CVE-2024-3094'`",
-        "Run `falcon-axi vuln list --help` for the filterable fields",
-      ],
-    );
-  return terms.length ? terms.join("+") : undefined;
+  const combined = terms.length ? terms.join("+") : undefined;
+  if (combined !== undefined) validateFqlWildcards(command.name, combined);
+  return combined;
 }
