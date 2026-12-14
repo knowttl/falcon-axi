@@ -505,6 +505,7 @@ for (const args of [
   ["account", "list", "--filter", " \t\n"],
   ["vuln", "list", "--since", "yesterday"],
   ["vuln", "list", "--filter", "status:'*'"],
+  ["application", "list", "--filter", "vendor:'Adobe*'"],
   ["application", "list", "--fields", "id,missing"],
   ["shield", "list", "--impact", "severe"],
   ["identity", "sensor", "show"],
@@ -550,6 +551,84 @@ test("S04/S05 application fields replace the raw row and preserve missing option
     "SYNTHETIC-HOST",
   );
 });
+
+for (const filter of [
+  "vendor:'Adobe*'",
+  "vendor:'*'",
+  "name:'Node*'",
+  "version:'24.*'",
+  "name:['Node.js','Py*']",
+  "name:'Node.js'+vendor:'Adobe*'",
+  "name:*'Adobe'",
+  "name:!'Adobe*'",
+  "name:'*'+vendor:'Adobe'",
+])
+  test(`S04/S05 application list refuses wildcard filter ${filter} before API call`, async () => {
+    reset();
+    const result = await run(["application", "list", "--filter", filter]);
+    assert.equal(result.code, 2, result.stdout);
+    assert.equal(wire.length, 0);
+    const body = document(result.stdout);
+    assert.equal(body.code, "FQL_INVALID");
+    assert.match(result.stdout, /vendor:'Adobe'|name:\['A','B'\]/);
+    assert.match(result.stdout, /falcon-axi application list --help/);
+  });
+
+for (const { label, args, expectedFilter } of [
+  {
+    label: "default omitted filter",
+    args: ["application", "list"],
+    expectedFilter: "name:'*'",
+  },
+  {
+    label: "explicit default name:'*'",
+    args: ["application", "list", "--filter", "name:'*'"],
+    expectedFilter: "name:'*'",
+  },
+  {
+    label: "exact vendor value",
+    args: ["application", "list", "--filter", "vendor:'Synthetic Vendor'"],
+    expectedFilter: "vendor:'Synthetic Vendor'",
+  },
+  {
+    label: "exact name list",
+    args: [
+      "application",
+      "list",
+      "--filter",
+      "name:['Synthetic Browser','Python']",
+    ],
+    expectedFilter: "name:['Synthetic Browser','Python']",
+  },
+  {
+    label: "exact name and version",
+    args: [
+      "application",
+      "list",
+      "--filter",
+      "name:'Synthetic Browser'+version:'1.0'",
+    ],
+    expectedFilter: "name:'Synthetic Browser'+version:'1.0'",
+  },
+  {
+    label: "wildcard on host.hostname",
+    args: ["application", "list", "--filter", "host.hostname:'SYNTHETIC-*'"],
+    expectedFilter: "host.hostname:'SYNTHETIC-*'",
+  },
+])
+  test(`S04/S05 application list accepts ${label}`, async () => {
+    await prepareScenario(await scenario("application-list"));
+    const result = await run(args);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(dataRequests().length, 1);
+    assert.equal(
+      new URL(
+        dataRequests()[0]!.url,
+        "https://api.crowdstrike.com",
+      ).searchParams.get("filter"),
+      expectedFilter,
+    );
+  });
 
 test("S04/S05 Spotlight fields add only needed facets in requested order", async () => {
   await prepareScenario(await scenario("vuln-list-page"));
