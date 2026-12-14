@@ -8,7 +8,7 @@
   },
   "parser": {
     "path": ".typescript-build/src/parser.js",
-    "sha256": "111ca5c9f53bcfac677a3728109a4c5275a7516272ce859455333e312274034f"
+    "sha256": "2fad05a147388ac88076472fbea867d0ed172bc865a2923f31ededa0d4188d68"
   },
   "skill": {
     "path": "skills/falcon-axi/SKILL.md",
