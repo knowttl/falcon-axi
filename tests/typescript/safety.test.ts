@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decode } from "@toon-format/toon";
+import { existsSync } from "node:fs";
 import { writeFile, chmod, mkdir, symlink } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { verifyWindowsFile } from "../../src/windows-acl.js";
 import replay from "../migration/replay-cases.json" with { type: "json" };
 import {
@@ -568,15 +569,14 @@ if (process.env.S01_ACTIVE_PATH !== "artium") {
     assert.match(result.stdout, /CONFIG_INSECURE/);
     assert.equal(wire.length, 0);
   });
-  if (process.platform !== "win32")
+  if (process.platform !== "win32") {
+    const hasPowerShell = process.env.PATH?.split(delimiter).some((dir) =>
+      existsSync(join(dir, "powershell.exe")),
+    );
     for (const linked of [false, true])
       test(
         `C15 PowerShell metadata check ${linked ? "refuses a linked parent" : "accepts ordinary parents"}`,
-        {
-          skip:
-            spawnSync("powershell.exe", ["-NoProfile", "-Command", "exit 0"])
-              .status !== 0,
-        },
+        { skip: hasPowerShell ? false : "powershell.exe missing from PATH" },
         async () => {
           const root = join(directory, `metadata-${linked}`);
           const target = join(root, "target");
@@ -592,6 +592,7 @@ if (process.env.S01_ACTIVE_PATH !== "artium") {
           );
         },
       );
+  }
   if (process.platform === "win32")
     for (const secret of [false, true])
       test(`C15 Windows ${secret ? "secret" : "config"} ACL hint repairs explicit entries`, async () => {

@@ -211,6 +211,17 @@ export function findTestFileProblem(
         hookImport = true;
       }
     }
+    if (
+      (ts.isPropertyAccessExpression(node) && node.name.text === "only") ||
+      (ts.isElementAccessExpression(node) &&
+        ts.isStringLiteralLike(node.argumentExpression) &&
+        node.argumentExpression.text === "only") ||
+      (ts.isPropertyAssignment(node) &&
+        (ts.isIdentifier(node.name) || ts.isStringLiteralLike(node.name)) &&
+        node.name.text === "only" &&
+        node.initializer.kind === ts.SyntaxKind.TrueKeyword)
+    )
+      return "uses only to focus tests. Remove the only marker";
     if (concurrent && readsClock(node)) return timingProblem;
     return ts.forEachChild(node, inspect);
   };
@@ -471,7 +482,7 @@ function main(): void {
   function recordTap(
     name: string,
     result: SpawnSyncReturns<string>,
-    strict: boolean,
+    strict = true,
   ): boolean {
     process.stdout.write(result.stdout ?? "");
     process.stderr.write(result.stderr ?? "");
@@ -494,15 +505,22 @@ function main(): void {
     writeFileSync(join(evidence, `${name}.tap`), result.stdout ?? "", {
       mode: 0o600,
     });
+    const focused = result.stdout?.includes(
+      "'only' and 'runOnly' require the --test-only",
+    );
     if (
+      !focused &&
       result.status === 0 &&
       expected !== 0 &&
       count("fail") === 0 &&
+      count("todo") === 0 &&
+      count("cancelled") === 0 &&
       count("pass") + count("skipped") === expected &&
       (!strict || count("skipped") === 0)
     )
       return true;
-    if (result.status === 0)
+    if (focused) console.error(`${slice}: ${name} remove only or runOnly`);
+    else if (result.status === 0)
       console.error(`${slice}: ${name} TAP validation failed (invalid totals)`);
     else reportFailure(`${name} TAP tests`, result);
     process.exitCode = result.status || 1;
@@ -524,17 +542,8 @@ function main(): void {
         ],
         { encoding: "utf8" },
       );
-      process.stdout.write(probe.stdout ?? "");
-      process.stderr.write(probe.stderr ?? "");
-      primitives = probe.stdout ?? "";
-      writeFileSync(join(evidence, "native-primitives.tap"), primitives, {
-        mode: 0o600,
-      });
-      if (probe.status !== 0) {
-        reportFailure("primitive-probe.js", probe);
-        process.exitCode = probe.status ?? 1;
-        break;
-      }
+      if (!recordTap("native-primitives", probe)) break;
+      primitives = probe.stdout;
     }
     const nodeTest = (
       files: string[],
@@ -556,19 +565,19 @@ function main(): void {
         },
       );
     const result = nodeTest(tests, false);
-    if (!recordTap(path, result, false)) break;
+    if (!recordTap(path, result, path === "native")) break;
     if (timed.length) {
       const timing = nodeTest(timed, true);
       appendFileSync(join(evidence, `${path}.tap`), timing.stdout ?? "");
-      if (!recordTap(`${path}-timing`, timing, false)) break;
+      if (!recordTap(`${path}-timing`, timing, path === "native")) break;
     }
     if (extra.length) {
       const extraResult = nodeTest(extra, false);
-      if (!recordTap(`${path}-discovered`, extraResult, false)) break;
+      if (!recordTap(`${path}-discovered`, extraResult)) break;
     }
     if (extraTimed.length) {
       const extraTiming = nodeTest(extraTimed, true);
-      if (!recordTap(`${path}-discovered-timing`, extraTiming, false)) break;
+      if (!recordTap(`${path}-discovered-timing`, extraTiming)) break;
     }
     if (netns) {
       const tier = runNodeInNetns(["--test", "--test-reporter=tap", netns], {
@@ -588,7 +597,7 @@ function main(): void {
         results.push({ path: `${path}-netns`, skipped: tier.unavailable });
       } else {
         console.error(`${slice}: netns tier running under ${tier.mechanism}`);
-        if (!recordTap(`${path}-netns`, tier.result, true)) break;
+        if (!recordTap(`${path}-netns`, tier.result)) break;
       }
     }
     if (rtr) {

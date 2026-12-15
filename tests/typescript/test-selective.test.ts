@@ -180,6 +180,33 @@ test("verify rejects URL-escaped test filenames and never URL-decodes test paths
   );
 });
 
+test("verify rejects focused tests and allows fixture keys named only", () => {
+  withTempRepo(
+    {
+      "focused.test.js":
+        'import { test } from "node:test"; test.only("focused", () => {});',
+      "options.test.js":
+        'import { test } from "node:test"; test("focused", { only: true }, () => {});',
+      "fixture.test.js":
+        'import { test } from "node:test"; test("fixture", () => { const profiles = { only: {} }; });',
+    },
+    (repo) => {
+      for (const concurrent of [true, false]) {
+        for (const name of ["focused.test.js", "options.test.js"])
+          assert.match(
+            findTestFileProblem(join(repo, name), concurrent) ?? "",
+            /only/i,
+            name,
+          );
+        assert.equal(
+          findTestFileProblem(join(repo, "fixture.test.js"), concurrent),
+          undefined,
+        );
+      }
+    },
+  );
+});
+
 test("verify static wall-clock check rejects a new test calling performance clock", () => {
   withTempRepo(
     {
