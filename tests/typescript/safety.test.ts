@@ -573,13 +573,11 @@ if (process.env.S01_ACTIVE_PATH !== "artium") {
     const hasPowerShell = process.env.PATH?.split(delimiter).some((dir) =>
       existsSync(join(dir, "powershell.exe")),
     );
-    if (!hasPowerShell)
-      console.error(
-        "C15 PowerShell metadata checks unavailable (powershell.exe missing from PATH)",
-      );
-    else
-      for (const linked of [false, true])
-        test(`C15 PowerShell metadata check ${linked ? "refuses a linked parent" : "accepts ordinary parents"}`, async () => {
+    for (const linked of [false, true])
+      test(
+        `C15 PowerShell metadata check ${linked ? "refuses a linked parent" : "accepts ordinary parents"}`,
+        { skip: hasPowerShell ? false : "powershell.exe missing from PATH" },
+        async () => {
           const root = join(directory, `metadata-${linked}`);
           const target = join(root, "target");
           await mkdir(join(target, "deep"), { recursive: true });
@@ -592,7 +590,8 @@ if (process.env.S01_ACTIVE_PATH !== "artium") {
             ),
             !linked,
           );
-        });
+        },
+      );
   }
   if (process.platform === "win32")
     for (const secret of [false, true])

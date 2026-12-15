@@ -66,7 +66,8 @@ It reuses `verify`, including both `check:coverage` checks through S13's strict 
 The slice runner rejects focused tests, empty batches, failures, cancellations, todos, and inconsistent TAP totals.
 Native batches also reject skips, including in the compiled filesystem probe.
 Hosted batches permit path-specific skips.
-On non-Windows hosts, the two PowerShell metadata checks register when `powershell.exe` is on PATH and report its absence otherwise.
+On non-Windows hosts, both PowerShell metadata checks always register and report skips if `powershell.exe` is missing from PATH, causing native validation to fail.
+For Linux verification, install PowerShell and expose `pwsh` as `powershell.exe` with a symlink in a dedicated directory on PATH, as in the CI workflow.
 It also runs a standalone package-contract check after building: the packed allowlist must contain the bin, admission metadata, parser, credential schema, README, license and native prebuilds, without tests, source maps, local paths or recognizable secret material.
 The check unpacks the tarball outside the checkout, copies its declared dependencies and their dependency closure from the checkout's pnpm installation, probes the installed bin with `--help` and `--version`, and imports the admission metadata and CLI entry point under the inherited kernel IP socket deny.
 Run `node .typescript-build/scripts/typescript/package-contract.js` after `corepack pnpm run build` for a focused check; it needs no hosted fixture and requires Linux seccomp support and `/usr/bin/gcc` to compile the socket-denial launcher.
