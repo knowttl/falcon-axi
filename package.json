@@ -40,6 +40,7 @@
     "lint": "prettier --check package.json tsconfig.json 'src/**/*.ts' src/axi-credential.schema.json src/help.json 'scripts/typescript/*.ts' 'tests/typescript/*.ts'",
     "verify": "pnpm run build && pnpm run lint && node .typescript-build/scripts/typescript/package-contract.js && node .typescript-build/scripts/typescript/check-slice.js --slice S13 --paths native --offline",
     "verify:gate": "node scripts/typescript/gate.ts",
+    "test:full": "FALCON_NETNS_REQUIRED=1 pnpm run verify",
     "test:selective": "pnpm run verify",
     "check:coverage": "pnpm run build && node .typescript-build/scripts/typescript/coverage.js --strict && node .typescript-build/scripts/typescript/final-coverage.js",
     "check:slice": "pnpm run build && node .typescript-build/scripts/typescript/check-slice.js",

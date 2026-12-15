@@ -61,8 +61,12 @@ Before launching tests, the slice runner checks the compiled harness and selecte
 It also rejects clock reads such as `performance.now()` and reads of `elapsed`, `time`, and `epoch` in files selected for concurrent execution.
 Timestamps used to build fixture inputs are allowed.
 Each harness process stages the package tarball and inputs JSON under process-specific names and renames each file into place independently.
-The slice runner accepts skipped tests separately from passes and failures; it fails on a nonzero test process status, any failure, an empty test count, or a mismatch between the test count and the sum of passes and skips.
-On non-Windows hosts, the PowerShell metadata checks skip when `powershell.exe` is unavailable.
+Run `pnpm run test:full` for complete Linux offline validation with the network namespace tier required.
+It reuses `verify`, including both `check:coverage` checks through S13's strict ledger check and the final coverage module's input reconciliation.
+The slice runner rejects focused tests, empty batches, failures, cancellations, todos, and inconsistent TAP totals.
+Native batches also reject skips, including in the compiled filesystem probe.
+Hosted batches permit path-specific skips.
+On non-Windows hosts, the two PowerShell metadata checks register when `powershell.exe` is on PATH and report its absence otherwise.
 It also runs a standalone package-contract check after building: the packed allowlist must contain the bin, admission metadata, parser, credential schema, README, license and native prebuilds, without tests, source maps, local paths or recognizable secret material.
 The check unpacks the tarball outside the checkout, copies its declared dependencies and their dependency closure from the checkout's pnpm installation, probes the installed bin with `--help` and `--version`, and imports the admission metadata and CLI entry point under the inherited kernel IP socket deny.
 Run `node .typescript-build/scripts/typescript/package-contract.js` after `corepack pnpm run build` for a focused check; it needs no hosted fixture and requires Linux seccomp support and `/usr/bin/gcc` to compile the socket-denial launcher.

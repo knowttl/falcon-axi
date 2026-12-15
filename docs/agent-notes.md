@@ -73,8 +73,9 @@ Malware family reads (`malware list`, `malware show`), Identity Protection polic
 (`identity rule list`, `identity rule show`), the gated policy-rule create and delete (`identity rule create`, `identity rule delete`), the gated traffic inspection exclusion removal (`identity traffic-exclusion remove`), and Discover IoT inventory (`iot list`) also ship.
 The generated command reference in `docs/commands.md` is the authoritative list of shipped commands, and
 no help text, suggestion, or skill may advertise an unshipped command.
-`pnpm run verify` is the single local entry point for the complete offline required-check set.
-It runs TypeScript compilation, formatting, architecture and generated checks, package artifact checks, and the cumulative native suite with network isolation.
+Use `pnpm run test:full` for complete offline validation with the network namespace tier required.
+It runs `pnpm run verify` with `FALCON_NETNS_REQUIRED=1`.
+The gate runs TypeScript compilation, formatting, architecture and generated checks, package artifact checks, and the cumulative native suite with network isolation.
 The [TypeScript build notes](design/v1-typescript.md#build-and-offline-verification) own the native and Artium isolation rules.
 The Python test files remain frozen safety-ledger provenance and are read as bytes, never executed by this gate.
 `tests/golden/` is the recorded-invocation gate; `docs/design/v1-python.md` §5 owns its comparison contract and release-version exception.
