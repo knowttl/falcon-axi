@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.4.1](https://github.com/knowttl/falcon-axi/compare/npm-v1.4.0...npm-v1.4.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **detection:** print account, file, and description fields in detection show ([#212](https://github.com/knowttl/falcon-axi/issues/212)) ([611da7f](https://github.com/knowttl/falcon-axi/commit/611da7f56fbc18bb82c0afec691b033abac372a2))
+* **identity:** confirm traffic-exclusion removal from re-read snapshot ([#210](https://github.com/knowttl/falcon-axi/issues/210)) ([86e4dad](https://github.com/knowttl/falcon-axi/commit/86e4dad32f3f0ecad297bf8418f70888d90aee62))
+* **process:** accept standard resources envelope in process show ([#214](https://github.com/knowttl/falcon-axi/issues/214)) ([06dbea1](https://github.com/knowttl/falcon-axi/commit/06dbea17253290594ac2cfc30a742f170c90ecf7))
+* reject wildcard FQL filters in application list before API call ([#220](https://github.com/knowttl/falcon-axi/issues/220)) ([1d18482](https://github.com/knowttl/falcon-axi/commit/1d18482738a5ea0983bf6458f372b1a4add46c7e))
+* resolve native pwsh for PowerShell metadata checks on Linux and WSL ([#222](https://github.com/knowttl/falcon-axi/issues/222)) ([14dc41c](https://github.com/knowttl/falcon-axi/commit/14dc41cb0ecfd9ab6c1a323fbffb46088336d303))
+
 ## [1.4.0](https://github.com/knowttl/falcon-axi/compare/npm-v1.3.0...npm-v1.4.0) (2026-12-01)
 
 
