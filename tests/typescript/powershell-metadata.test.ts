@@ -12,7 +12,7 @@ test("native TAP reports both missing PowerShell metadata checks", () => {
   delete env.S01_EVIDENCE_DIR;
   env.PATH = (env.PATH ?? "")
     .split(delimiter)
-    .filter((dir) => !existsSync(join(dir, "powershell.exe")))
+    .filter((dir) => !existsSync(join(dir, "pwsh")))
     .join(delimiter);
   const result = spawnSync(
     process.execPath,

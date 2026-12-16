@@ -19,9 +19,4 @@ jobs:
           package-manager-cache: false
       - run: corepack enable
       - run: pnpm install --frozen-lockfile --ignore-scripts --config.confirm-modules-purge=false
-      - name: Expose PowerShell for metadata checks
-        run: |
-          mkdir "$RUNNER_TEMP/powershell-bin"
-          ln -s "$(command -v pwsh)" "$RUNNER_TEMP/powershell-bin/powershell.exe"
-          echo "$RUNNER_TEMP/powershell-bin" >> "$GITHUB_PATH"
       - run: pnpm run verify

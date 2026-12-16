@@ -100,6 +100,13 @@ export function violations(source: string, name: string): string[] {
       node.condition.text === "diagnostic" &&
       fixedScript(node.whenTrue) &&
       fixedScript(node.whenFalse));
+  const isPowerShellSelection = (node: ts.Node): boolean =>
+    ts.isConditionalExpression(node) &&
+    node.condition.getText(file) === 'process.platform === "win32"' &&
+    ts.isStringLiteral(node.whenTrue) &&
+    node.whenTrue.text === "powershell.exe" &&
+    ts.isStringLiteral(node.whenFalse) &&
+    node.whenFalse.text === "pwsh";
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       const specifier = node.moduleSpecifier;
@@ -214,8 +221,7 @@ export function violations(source: string, name: string): string[] {
         const [executable, args] = node.arguments;
         if (
           !executable ||
-          !ts.isStringLiteral(executable) ||
-          executable.text !== "powershell.exe" ||
+          !isPowerShellSelection(executable) ||
           !args ||
           !ts.isArrayLiteralExpression(args) ||
           args.elements.length !== 4 ||
