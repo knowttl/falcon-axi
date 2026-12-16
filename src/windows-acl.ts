@@ -30,7 +30,7 @@ export function verifyWindowsFile(
 ): Promise<boolean> {
   return new Promise((resolve) => {
     execFile(
-      "powershell.exe",
+      process.platform === "win32" ? "powershell.exe" : "pwsh",
       [
         "-NoProfile",
         "-NonInteractive",
