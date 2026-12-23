@@ -7,7 +7,8 @@ These expectations are tested offline in `tests/typescript/s11.test.ts` with syn
 
 | Case | Expected result |
 | --- | --- |
-| LV-RTR-P2: `rm x`, `kill 1`, `put x`, `runscript x`, `reg set x`, `eventlog clear` | `READ_ONLY_VIOLATION`, exit 1. |
+| LV-RTR-P2: `eventlog clear` | `READ_ONLY_VIOLATION`, exit 1. |
+| LV-RTR-P2: `rm x`, `kill 1`, `put x`, `runscript x`, `reg set x` | Accepted since the N3 amendment. The local preview labels each `effect: write`. |
 | LV-RTR-P2: `ps \| grep x` | `VALIDATION_ERROR`, exit 2. |
 | LV-RTR-P6: exact execution confirmation without profile opt-in | `READ_ONLY_VIOLATION`, exit 1, with help naming `"rtr": {"enabled": true}` on the selected profile. |
 | Preview with a resolved profile | Local policy/origin preview, exit 0, without authentication. |

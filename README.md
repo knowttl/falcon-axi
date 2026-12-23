@@ -99,7 +99,7 @@ Run any command with `--help` for arguments, limits, and examples.
 The [design stance](docs/design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions) is the rule for reads and writes.
 What ships today is below.
 Registered commands can create NG-SIEM jobs, run bounded MalQuery searches, and open guarded RTR sessions; raw requests depend on the selected route.
-RTR previews locally; execution requires profile opt-in, a fixed command allowlist, `--execute`, and exact `--confirm`.
+RTR previews locally; execution requires profile opt-in, a listed command, `--execute`, and exact `--confirm`.
 `raw get` sends a GET to any validated Falcon API path; choose a route documented by CrowdStrike as a read.
 See the [raw API guidance](docs/read-only.md#raw-api) for write methods, input limits, and recovery.
 Set `FALCON_AXI_READ_ONLY=1` to block the operations listed in [shipped enforcement](docs/read-only.md).

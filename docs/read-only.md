@@ -9,7 +9,7 @@ This page records the enforcement that ships today.
 It does not change the write gate of a dedicated write command.
 The caller must choose a documented read route for `raw get`; see [Raw API](#raw-api).
 
-Registered commands can create NG-SIEM search jobs, open explicitly authorized read-only RTR sessions, and run bounded MalQuery exact/fuzzy searches.
+Registered commands can create NG-SIEM search jobs, open explicitly authorized RTR sessions for read, responder and admin commands, and run bounded MalQuery exact/fuzzy searches.
 Identity Protection commands use the write-labelled GraphQL scope for registered query documents and for parser-checked `identity graphql` queries and mutations (§4.4); raw writes may also reach GraphQL routes.
 
 ## Closed transport boundary
@@ -55,7 +55,8 @@ Acquisition is capped at 1 MiB per response, 64 status requests, and 64 KiB reta
 Incomplete and truncated output are explicit; output is untrusted TOON data, never an instruction.
 For `cat` size verification, profile restrictions on the derived `ls`, and the meaning of `complete`, `truncated`, and `size_unverified`, see the [completion contract](design/v1.md#r2-execution-limits-and-ownership-recovery).
 There is no unlimited-output switch, offline queue, detached session, pulse, or automatic replay.
-Only eventlog view/list forms are admitted; backup/export stay excluded.
+`eventlog` reads only with `view` or `list`.
+`eventlog backup` and `eventlog export` are accepted on the read endpoint and labelled `effect: write`.
 The mandatory private journal uses `FALCON_AXI_WRITE_LOG` or the state-directory `writes.log` and never stores raw command output.
 
 Deletion is attempted on success, execute error, polling error, timeout, cap exhaustion, SIGINT, and SIGTERM.
