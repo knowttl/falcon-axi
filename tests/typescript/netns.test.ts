@@ -110,7 +110,8 @@ for (const route of ["direct", "proxy"])
     fake.respondToken = (_request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
       response.write("{");
-      setTimeout(() => response.destroy(), 100);
+      // A busy client needs time to read the headers, because a reset discards unread bytes.
+      setTimeout(() => response.destroy(), 1000);
     };
     const relay = (socket: Socket, established = ""): void => {
       const upstream = connect(port, "127.0.0.1", () => {
