@@ -113,7 +113,8 @@ The implementation seams are documented in `docs/design/v1-typescript.md`:
   Every fixture under `tests/fixtures/` is wholly synthetic and carries a provenance header that an offline test
   asserts.
 
-The automation is `.github/workflows/ci.yml`, which runs `pnpm run verify` with no secrets, and `.github/workflows/release-please.yml`, which proposes releases and, when one is created, builds and publishes to npm with no checks of its own.
+The automation is `.github/workflows/ci.yml`, which would run `pnpm run verify` with no secrets but is switched off in the repository settings by choice, and `.github/workflows/release-please.yml`.
+The release workflow proposes releases and, when one is created, runs `pnpm run test:full` in a read-only `verify` job before its `publish` job builds and publishes to npm.
 Prereleases publish under the `next` dist-tag and never move `latest`.
 The final-coverage check allows exactly those two workflow files and rejects `FALCON_AXI_LIVE`, both credential environment names, and their deprecated aliases in decoded workflow settings.
 
