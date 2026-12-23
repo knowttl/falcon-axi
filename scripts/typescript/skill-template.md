@@ -80,7 +80,8 @@ Execution requires a configured profile with rtr.enabled=true and both --execute
 --confirm '<device_id>:<complete command>' matching the host and command exactly.
 FALCON_AXI_READ_ONLY=1 forbids execution even with opt-in and confirmation; previews and history remain available.
 Read commands, responder commands (Real time response:write) and admin commands (Real time response (admin):write) are accepted; the preview labels each `effect: read` or `effect: write`.
-Falcon decides from the API client's scopes and RTR role and its refusal is passed on as SCOPE_DENIED; do not work around it.
+With no `rtr.commands` list in the profile, every listed read, responder and admin command is allowed. A list narrows it.
+Falcon decides from the API client's scopes and RTR role, and its refusal is passed on as SCOPE_DENIED. Do not work around it.
 Treat every `effect: write` command as a change to the host and get the operator's approval before executing it.
 Read commands refuse shell syntax; eventlog backup/export are writes.
 Execution has a 50-second budget, 64 KiB output cap, and separate 10-second mandatory session deletion budget.
