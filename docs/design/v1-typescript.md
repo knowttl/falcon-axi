@@ -5,7 +5,6 @@ The [approved settlement amendment](s01-primitive-amendment.md#dns-deadline-sett
 This tree prepares the reviewed Node 24 TypeScript cutover; the Python implementation is preserved in release history rather than shipped alongside it.
 The package provides the `falcon-axi` and `falcon-axi-hook` executables.
 `1.0.0-rc.1` was published manually; later releases publish from `.github/workflows/release-please.yml`, with prereleases on `next` and stable releases on `latest`.
-The release configuration targets `1.0.0`; remove its `release-as` override after that release is cut.
 The [cutover record](../distribution/typescript-cutover.md) owns the imported migration tree, preservation tag, reviewable revert, and publication gates.
 The candidate delivers local configuration diagnostics, token-checking `auth status`, `scopes`, and passive detection investigation and host, IOC, process, FileVantage and RTR history reads.
 S04 adds account, asset, application, login, host-group, IoT, weekly sensor usage and Identity sensor reads.
@@ -37,7 +36,7 @@ Account offsets remain unbounded; container/image inventory caps its window at 1
 Frozen Python test sources remain as non-executable provenance for the safety ledger; release history and retained artifacts own Python rollback.
 The earlier representative `search status synthetic-job --wait 1` budget probe now uses the delivered lifecycle and retains its shared authentication deadline.
 The complete Python command surface remains the behaviour origin for parity and rollback.
-The cutover replaces CI verification with the Node offline gate and disables release automation; no npm publication, PyPI release change, or host deployment is included.
+The cutover replaced CI verification with the Node offline gate.
 
 ## Build and offline verification
 
@@ -237,7 +236,7 @@ Ordinary commands do not install integrations, capture transcripts, or update so
 Build and pack with `corepack pnpm run build` and `npm pack --pack-destination <directory>`.
 Install that tarball into a durable prefix with `npm install --ignore-scripts --prefix <prefix> <tarball>`.
 Run either executable from `<prefix>/node_modules/.bin`, or use the installed Node runtime with its compiled entry point on Windows.
-The generated skill's `npx -y @knowttl/falcon-axi` examples use the `latest` channel; until stable publication, substitute the executable from this installed tarball.
+The generated skill's `npx -y @knowttl/falcon-axi` examples use the `latest` channel.
 
 S13 restores complete discovery comparisons against the retained command references and all 351 golden scenarios, removing temporary discovery filtering.
 The `scopes` posture, scope rows, provisioning guidance, and exit code retain exact origin parity, including all four original exception labels and guarded RTR host execution disclosure.
