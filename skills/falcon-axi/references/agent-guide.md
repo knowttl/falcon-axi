@@ -97,7 +97,7 @@ A new write command needs its own review.
 The passive allowlist above changes no tenant data or endpoint state.
 Outside it, `search start`, `search stop`, `host usb` and `identity activity` manage NG-SIEM jobs; `malquery search` creates bounded exact/fuzzy searches.
 `rtr run --execute` opens a real endpoint session even for read-only commands and requires profile opt-in plus exact confirmation; exclude it from passive allowlists.
-Responder and admin RTR commands, and eventlog backup/export, are writes; the preview shows `effect: write` and the scope Falcon checks.
+Responder and admin RTR commands, and eventlog backup/export, are writes. The preview shows `effect: write` and the scope Falcon checks.
 `raw write` changes tenant state at once with no preview or confirmation; exclude `raw write` and `identity graphql` from passive allowlists.
 `setup hooks` writes local agent settings.
 `FALCON_AXI_READ_ONLY=1` blocks search creation/cancellation, MalQuery search, RTR execution, raw writes, `identity graphql` mutations, `identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove --execute`.

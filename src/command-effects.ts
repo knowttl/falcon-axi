@@ -20,7 +20,7 @@ const DYNAMIC: Readonly<Record<string, string>> = Object.freeze({
   "identity graphql":
     "resolved per call: a query document is a read and a mutation document is a write",
   "rtr run":
-    "resolved per command: read commands open and delete a session on the host, and responder, admin and eventlog backup or export commands are writes; the preview shows effect",
+    "resolved per command: read commands open and delete a session on the host, and responder, admin and eventlog backup or export commands are writes. The preview shows effect",
 });
 const FIXED_READ_DOCUMENTS = Object.freeze([
   "identity list",
@@ -29,7 +29,7 @@ const FIXED_READ_DOCUMENTS = Object.freeze([
   "identity assessment",
 ]);
 const NOTES: Readonly<Record<string, string>> = Object.freeze({
-  "raw get": "sends one GET to a validated route; Falcon decides access",
+  "raw get": "sends one GET to a validated route. Falcon decides access",
   "raw write": "sends one caller-chosen write without the write gate",
   "auth status": "mints a token to check the credential",
   "host usb": "starts and stops an NG-SIEM search job",
@@ -77,7 +77,7 @@ export function commandEffectsDocument(): Record<string, unknown> {
       read: "reads Falcon data and changes nothing in the tenant or on a host",
       write: "changes the tenant, a host, or Falcon state",
       local: "touches only the local machine and sends nothing to Falcon",
-      dynamic: "read or write depending on the call; the note says how",
+      dynamic: "read or write depending on the call. The note says how",
     },
     commands: commands.map(commandEffect),
   };

@@ -90,7 +90,7 @@ Run any command with `--help` for arguments, limits, and examples.
 | `container`, `image`, `serverless`, `cloud-asset`, `iom`, `cloud-risk` | Workloads, cloud inventory, and misconfigurations | Read | [Cloud](docs/commands.md#cloud-asset-list) |
 | `classification`, `data-policy`, `policy`, `exclusion`, `firewall`, `ioa`, `correlation-rule` | Security configuration and rule inventories | Read | [Policies](docs/commands.md#policy-list) |
 | `shield`, `file-change`, `case`, `sensor-usage`, `recon-rule`, `recon-notification`, `recon-record` | Posture, change history, cases, usage, and Recon | Read | [Posture](docs/commands.md#shield-list) |
-| `rtr` | Passive session history and guarded read, responder and admin commands | Read; execution opens a session, and responder and admin commands write | [RTR](docs/read-only.md#rtr-operator-guidance) |
+| `rtr` | Passive session history and guarded read, responder and admin commands | Read. Execution opens a session, and responder and admin commands write | [RTR](docs/read-only.md#rtr-operator-guidance) |
 | `raw` | Send a GET or a write to a validated Falcon API path | Caller selects a read-only GET; `raw write` changes tenant state without the write gate | [Raw API](docs/read-only.md#raw-api) |
 | `auth`, `profile`, `config`, `scopes`, `setup` | Credential diagnostics, permissions, and agent setup | Read; `setup hooks` writes local agent settings | [Setup](docs/commands.md#setup) |
 

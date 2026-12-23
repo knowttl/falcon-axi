@@ -5,7 +5,7 @@
     "read": "reads Falcon data and changes nothing in the tenant or on a host",
     "write": "changes the tenant, a host, or Falcon state",
     "local": "touches only the local machine and sends nothing to Falcon",
-    "dynamic": "read or write depending on the call; the note says how"
+    "dynamic": "read or write depending on the call. The note says how"
   },
   "commands": [
     {
@@ -394,12 +394,12 @@
     {
       "command": "rtr run",
       "effect": "dynamic",
-      "note": "resolved per command: read commands open and delete a session on the host, and responder, admin and eventlog backup or export commands are writes; the preview shows effect"
+      "note": "resolved per command: read commands open and delete a session on the host, and responder, admin and eventlog backup or export commands are writes. The preview shows effect"
     },
     {
       "command": "raw get",
       "effect": "read",
-      "note": "sends one GET to a validated route; Falcon decides access"
+      "note": "sends one GET to a validated route. Falcon decides access"
     },
     {
       "command": "raw write",
