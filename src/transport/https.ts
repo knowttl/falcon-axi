@@ -212,6 +212,16 @@ async function send(
     }
     if (signal.aborted) throw timeout();
     return await new Promise<Response>((resolve, reject) => {
+      let responding = false;
+      const fail = (error?: Error): void =>
+        reject(
+          responding && !(error instanceof CliError)
+            ? new CliError(
+                "NETWORK_UNREACHABLE",
+                "the Falcon response was interrupted",
+              )
+            : error,
+        );
       const socket = tunnel
         ? tls.connect({
             // Node 22.24 and 24.24 refuse a socket whose handle has unread bytes
@@ -221,7 +231,7 @@ async function send(
             rejectUnauthorized: true,
           })
         : undefined;
-      socket?.on("error", reject);
+      socket?.on("error", fail);
       if (socket) {
         tunnelAgent = new https.Agent({ keepAlive: false });
         tunnelAgent.createConnection = () => socket;
@@ -237,17 +247,11 @@ async function send(
           agent: tunnelAgent ?? false,
         },
         (response) => {
+          responding = true;
           const chunks: Buffer[] = [];
           let bytes = 0;
-          response.on("error", reject);
-          response.on("aborted", () =>
-            reject(
-              new CliError(
-                "NETWORK_UNREACHABLE",
-                "the Falcon response was interrupted",
-              ),
-            ),
-          );
+          response.on("error", fail);
+          response.on("aborted", fail);
           response.on("data", (chunk: Buffer) => {
             bytes += chunk.length;
             if (
@@ -321,7 +325,7 @@ async function send(
           });
         },
       );
-      request.on("error", reject);
+      request.on("error", fail);
       request.end(prepared.body);
     });
   } catch (error) {

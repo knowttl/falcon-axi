@@ -11,6 +11,7 @@ import { join } from "node:path";
 import {
   assertRead,
   executable,
+  fake,
   outboundErrors,
   port,
   reset,
@@ -103,6 +104,48 @@ test("netns HTTP proxy uses CONNECT and carries the read only inside verified TL
     await new Promise<void>((resolve) => proxy.close(() => resolve()));
   }
 });
+for (const route of ["direct", "proxy"])
+  test(`netns ${route} connection reset after the response starts reports an interrupted response`, async () => {
+    reset();
+    fake.respondToken = (_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write("{");
+      setTimeout(() => response.destroy(), 100);
+    };
+    const relay = (socket: Socket, established = ""): void => {
+      const upstream = connect(port, "127.0.0.1", () => {
+        socket.write(established);
+        socket.pipe(upstream);
+        upstream.pipe(socket, { end: false });
+      });
+      socket.on("error", () => upstream.destroy());
+      upstream.on("error", () => socket.destroy());
+      upstream.once("close", () => socket.resetAndDestroy());
+    };
+    const server =
+      route === "direct"
+        ? tcpServer((socket) => relay(socket))
+        : proxyServer().on("connect", (_request, socket: Socket) =>
+            relay(socket, "HTTP/1.1 200 Connection Established\r\n\r\n"),
+          );
+    await new Promise<void>((resolve) =>
+      server.listen(0, "127.0.0.1", resolve),
+    );
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    try {
+      const result = await run([], {
+        ...(route === "direct"
+          ? { S01_DELIVERY_PORT: String(address.port) }
+          : { FALCON_AXI_PROXY_URL: `http://127.0.0.1:${address.port}` }),
+      });
+      assert.match(result.stdout, /error: the Falcon response was interrupted/);
+      assert.match(result.stdout, /code: NETWORK_UNREACHABLE/);
+      assert.equal(result.code, 1);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 test("netns DNS blackhole: installed read settles within the inherited invocation budget", async () => {
   assert.equal(
     await readFile("/etc/resolv.conf", "utf8"),
