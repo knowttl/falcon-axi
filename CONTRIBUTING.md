@@ -14,7 +14,6 @@ The maintainer's merge gate runs `corepack pnpm run verify:gate` and an independ
 
 The gate runs TypeScript compilation, formatting, architecture and generated drift checks, package installation checks, the cumulative native suite, and golden/safety provenance reconciliation.
 GitHub CI installs the locked dependencies and runs the same offline verification on pull requests and pushes to `main`.
-Both jobs in the release workflow are disabled during cutover; the first npm publication is manual from merged `main`.
 See the [build and offline verification instructions](docs/design/v1-typescript.md#build-and-offline-verification) for runtime and Linux test prerequisites.
 
 ## Tests and fixtures

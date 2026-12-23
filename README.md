@@ -179,7 +179,6 @@ Errors include a stable `code` and actionable `help`; unknown commands and flags
 ## Limitations
 
 - No live-tenant validation is claimed; offline checks use synthetic fixtures only.
-- The first stable npm publication has not occurred in this change.
 - Native Windows certification and the hosted TypeScript release-candidate fold remain pending.
 - Native RTR controller execution supports Linux x64 with glibc 2.33 or newer; Windows controllers refuse execution while ordinary reads remain available.
 - Remote skill installation, interactive agent-host sessions, and live commissioning are listed as pending in the [catalog verification record](docs/catalog-verification.md).
