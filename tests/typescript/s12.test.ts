@@ -333,6 +333,14 @@ for (const kind of [
       );
       assert.equal(result.code, 2);
       assert.match(result.stdout, /durable installation/);
+      // The recovery must install the README's stable release, not a prerelease tag.
+      if (kind !== "worktree")
+        assert.ok(
+          result.stdout.includes(
+            "Install with `npm install --global @knowttl/falcon-axi`, then run `falcon-axi setup hooks`",
+          ),
+          result.stdout,
+        );
       for (const path of paths)
         await assert.rejects(stat(join(home, path)), { code: "ENOENT" });
     } finally {
