@@ -2,13 +2,13 @@
 
 ## Install session context
 
-After the first stable npm publication, install the CLI with `npm install --global @knowttl/falcon-axi`, then opt in:
+Install the CLI with `npm install --global @knowttl/falcon-axi`, then opt in:
 
 ```sh
 falcon-axi setup hooks
 ```
 
-Before stable publication, follow the [artifact installation instructions](design/v1-typescript.md#installation-and-full-parity-candidate) before opting in.
+To test a locally built package, follow the [artifact installation instructions](design/v1-typescript.md#installation-and-full-parity-candidate) before opting in.
 
 This installs or repairs integrations for Claude Code, Codex, and OpenCode.
 At session start, they provide local profile status, region, version, and a command hint without contacting Falcon.

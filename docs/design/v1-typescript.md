@@ -2,7 +2,7 @@
 
 The [approved settlement amendment](s01-primitive-amendment.md#dns-deadline-settlement) owns the DNS resolver and process settlement contract.
 
-This tree prepares the reviewed Node 24 TypeScript cutover; the Python implementation is preserved in release history rather than shipped alongside it.
+This tree is the Node 24 TypeScript implementation that replaced the Python one, which is preserved in release history rather than shipped alongside it.
 The package provides the `falcon-axi` and `falcon-axi-hook` executables.
 `1.0.0-rc.1` was published manually; later releases publish from `.github/workflows/release-please.yml`, with prereleases on `next` and stable releases on `latest`.
 The [cutover record](../distribution/typescript-cutover.md) owns the imported migration tree, preservation tag, reviewable revert, and publication gates.
