@@ -2,8 +2,6 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { parseTOML, getStaticTOMLValue } from "toml-eslint-parser";
-import type { AST } from "toml-eslint-parser";
 import { CliError, object } from "./core.js";
 import {
   durableInstallation,
@@ -63,65 +61,6 @@ function jsonHook(previous: string, command: string): string {
     : JSON.stringify(document, null, 2) + "\n";
 }
 
-function codexFeatures(previous: string): string {
-  const ast = parseTOML(previous, { tomlVersion: "1.0" });
-  const document = getStaticTOMLValue(ast);
-  const features = document.features;
-  if (features !== undefined && (!object(features) || features instanceof Date))
-    throw invalid();
-  if (features?.hooks === true) return previous;
-  const key = (node: AST.TOMLKey): string[] =>
-    node.keys.map((part) =>
-      part.type === "TOMLBare" ? part.name : part.value,
-    );
-  let hook: AST.TOMLContentNode | undefined;
-  let inline: AST.TOMLInlineTable | undefined;
-  let table: AST.TOMLTable | undefined;
-  const inspect = (entry: AST.TOMLKeyValue, prefix: string[]): void => {
-    const path = [...prefix, ...key(entry.key)];
-    if (path.length === 2 && path[0] === "features" && path[1] === "hooks")
-      hook = entry.value;
-    if (
-      path.length === 1 &&
-      path[0] === "features" &&
-      entry.value.type === "TOMLInlineTable"
-    ) {
-      inline = entry.value;
-      for (const child of inline.body) inspect(child, path);
-    }
-  };
-  for (const entry of ast.body[0].body) {
-    if (entry.type === "TOMLKeyValue") inspect(entry, []);
-    else {
-      if (entry.resolvedKey.length === 1 && entry.resolvedKey[0] === "features")
-        table = entry;
-      for (const child of entry.body) inspect(child, key(entry.key));
-    }
-  }
-  if (hook)
-    return (
-      previous.slice(0, hook.range[0]) + "true" + previous.slice(hook.range[1])
-    );
-  if (inline) {
-    const position = inline.range[1] - 1;
-    return (
-      previous.slice(0, position) +
-      `${inline.body.length ? ", " : ""}hooks = true` +
-      previous.slice(position)
-    );
-  }
-  if (table) {
-    const position = previous.indexOf("\n", table.key.range[1]);
-    return position < 0
-      ? previous + "\nhooks = true\n"
-      : previous.slice(0, position + 1) +
-          "hooks = true\n" +
-          previous.slice(position + 1);
-  }
-  // Root dotted keys remain root keys even when subsequent tables exist.
-  return "features.hooks = true\n" + previous;
-}
-
 function plugin(command: string[]): string {
   return (
     pluginMarker +
@@ -149,17 +88,15 @@ export async function installHooks(): Promise<Record<string, unknown>> {
     const paths = [
       join(home, ".claude/settings.json"),
       join(home, ".codex/hooks.json"),
-      join(home, ".codex/config.toml"),
       join(home, ".config/opencode/plugins/axi-falcon-axi.js"),
     ];
     const old = await Promise.all(paths.map(text));
-    if (old[3] !== undefined && !old[3].startsWith(pluginMarker))
+    if (old[2] !== undefined && !old[2].startsWith(pluginMarker))
       throw invalid();
-    // Prepare all four documents before writing any configuration.
+    // Prepare all three documents before writing any configuration.
     const updates = [
       jsonHook(old[0] ?? "", command),
       jsonHook(old[1] ?? "", command),
-      codexFeatures(old[2] ?? ""),
       plugin(binary),
     ];
     const changed = updates.map((content, index) => content !== old[index]);
@@ -172,8 +109,8 @@ export async function installHooks(): Promise<Record<string, unknown>> {
       hooks: {
         status: changed.some(Boolean) ? "installed" : "unchanged",
         claude: changed[0] ? "updated" : "unchanged",
-        codex: changed[1] || changed[2] ? "updated" : "unchanged",
-        opencode: changed[3] ? "updated" : "unchanged",
+        codex: changed[1] ? "updated" : "unchanged",
+        opencode: changed[2] ? "updated" : "unchanged",
       },
     };
   } catch (error) {

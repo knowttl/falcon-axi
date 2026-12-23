@@ -15,13 +15,11 @@ import {
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { decode } from "@toon-format/toon";
-import { parseTOML, getStaticTOMLValue } from "toml-eslint-parser";
 import { directory, executable, run } from "./harness.js";
 
 const paths = [
   ".claude/settings.json",
   ".codex/hooks.json",
-  ".codex/config.toml",
   ".config/opencode/plugins/axi-falcon-axi.js",
 ];
 test("S12 PATH and absolute setup install identical hooks that run with minimal PATH", async () => {
@@ -139,7 +137,7 @@ test("S12 emitted hooks execute outside PATH, remain unchanged, and repair reloc
   );
   const config =
     '# keep this\nmodel = "example"\n[features]\nhooks = false # hook setting\nother = true\n';
-  await writeFile(join(home, paths[2]!), config);
+  await writeFile(join(home, ".codex/config.toml"), config);
   assert.match(
     (await invoke(home, ["setup", "hooks"])).stdout,
     /status: installed/,
@@ -196,7 +194,7 @@ test("S12 emitted hooks execute outside PATH, remain unchanged, and repair reloc
     await hooks['experimental.chat.system.transform']({}, output);
     console.log(JSON.stringify(output));
   `,
-      join(home, paths[3]!),
+      join(home, paths[2]!),
     ],
     {
       cwd: home,
@@ -232,7 +230,10 @@ test("S12 emitted hooks execute outside PATH, remain unchanged, and repair reloc
     await readFile(join(home, paths[0]!), "utf8"),
     /relocated installation/,
   );
-  assert.match(await readFile(join(home, paths[2]!), "utf8"), /# keep this/);
+  assert.equal(
+    await readFile(join(home, ".codex/config.toml"), "utf8"),
+    config,
+  );
   await rm(relocated, { recursive: true });
 });
 
@@ -351,7 +352,6 @@ for (const kind of [
 for (const [index, content] of [
   '{"theme":"\xff"}',
   '{"theme":"\xff"}',
-  'model = "\xff"\n',
   "// Managed by falcon-axi-session\n// \xff\n",
 ].entries())
   test(`S12 invalid UTF-8 configuration preserves all files ${paths[index]}`, async () => {
@@ -374,15 +374,12 @@ for (const [index, content] of [
 for (const [index, content] of [
   "{damaged",
   '{"hooks":{"SessionStart":{}}}',
-  "[broken",
-  "features = false\n",
-  "[[features]]\nhooks = false\n",
   "// user plugin\n",
   "",
 ].entries())
   test(`S12 malformed configuration refuses before writes ${index}`, async () => {
     const home = join(directory, `malformed-${index}`);
-    const path = join(home, paths[index < 2 ? index : index < 5 ? 2 : 3]!);
+    const path = join(home, paths[index < 2 ? index : 2]!);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content);
     assert.equal((await invoke(home, ["setup", "hooks"])).code, 2);
@@ -393,31 +390,21 @@ for (const [index, content] of [
       await assert.rejects(stat(join(home, other)), { code: "ENOENT" });
   });
 
-for (const [index, content] of [
-  '[features]\n"hooks" = false # hook setting\nother = true\n',
-  "[features]\n'hooks' = false # hook setting\nother = true\n",
-  '["features"]\nhooks = false # hook setting\nother = true\n',
-  "['features']\nhooks = false # hook setting\nother = true\n",
-  '[ "features" ]\nhooks = false # hook setting\nother = true\n',
-  "features = { hooks = false, other = true } # hook setting\n",
-  "features.hooks = false # hook setting\nfeatures.other = true\n",
-  '"features"."hooks" = false # hook setting\nfeatures.other = true\n',
-  "features = {} # hook setting\n",
-  "features.other = true # hook setting\n",
-  "[features]\nother = true # hook setting",
-  '[features]\nnote = """\n[example]\n""" # hook setting\n[features.nested]\nother = true\n',
-].entries())
-  test(`S12 retained TOML spelling and comments ${index}`, async () => {
-    const home = join(directory, `toml-${index}`);
-    const path = join(home, paths[2]!);
+for (const [name, content] of [
+  ["missing", undefined],
+  ["existing", 'model = "example"\n[features]\nhooks = false\n'],
+  ["invalid", "[broken"],
+] as const)
+  test(`S12 setup never creates or edits Codex config.toml ${name}`, async () => {
+    const home = join(directory, `codex-config-${name}`);
+    const path = join(home, ".codex/config.toml");
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, content);
-    const expected = getStaticTOMLValue(parseTOML(content));
-    (expected.features as Record<string, unknown>).hooks = true;
+    if (content !== undefined) await writeFile(path, content);
     assert.equal((await invoke(home, ["setup", "hooks"])).code, 0);
-    const actual = await readFile(path, "utf8");
-    assert.deepEqual(getStaticTOMLValue(parseTOML(actual)), expected);
-    assert.match(actual, /# hook setting/);
+    await stat(join(home, ".codex/hooks.json"));
+    if (content === undefined)
+      await assert.rejects(stat(path), { code: "ENOENT" });
+    else assert.deepEqual(await readFile(path), Buffer.from(content));
   });
 
 for (const [channel, credential] of Object.entries({
