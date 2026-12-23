@@ -49,7 +49,7 @@ export function durableInstallation(): void {
         "CONFIG_INVALID",
         "session hooks require a durable installation outside temporary directories and git worktrees",
         [
-          "Install with `npm install -g @knowttl/falcon-axi@next`, then run `falcon-axi setup hooks`",
+          "Install with `npm install --global @knowttl/falcon-axi`, then run `falcon-axi setup hooks`",
         ],
       );
     for (
