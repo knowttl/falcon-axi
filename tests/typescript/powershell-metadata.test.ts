@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 
@@ -10,9 +17,19 @@ test("native TAP reports both missing PowerShell metadata checks", () => {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   delete env.S01_EVIDENCE_DIR;
+  const shim = mkdtempSync(join(tmpdir(), "falcon-axi-no-pwsh-"));
+  const linked = new Set<string>();
   env.PATH = (env.PATH ?? "")
     .split(delimiter)
-    .filter((dir) => !existsSync(join(dir, "pwsh")))
+    .map((dir) => {
+      if (!existsSync(join(dir, "pwsh"))) return dir;
+      for (const name of readdirSync(dir))
+        if (name !== "pwsh" && !linked.has(name)) {
+          linked.add(name);
+          symlinkSync(join(dir, name), join(shim, name));
+        }
+      return shim;
+    })
     .join(delimiter);
   const result = spawnSync(
     process.execPath,
@@ -25,6 +42,7 @@ test("native TAP reports both missing PowerShell metadata checks", () => {
     ],
     { env, encoding: "utf8", timeout: 30000 },
   );
+  rmSync(shim, { recursive: true, force: true });
   assert.equal(result.status, 0, result.stderr + result.stdout);
   for (const name of ["accepts ordinary parents", "refuses a linked parent"])
     assert.match(

@@ -13,7 +13,7 @@ The maintainer's merge gate runs `corepack pnpm run verify:gate` and an independ
 `verify:gate` formats changed files and regenerates metadata if that changed anything, then runs `verify` with `FALCON_NETNS_REQUIRED=1`, all with an empty throwaway home directory and no `FALCON_AXI_*` variables.
 
 The gate runs TypeScript compilation, formatting, architecture and generated drift checks, package installation checks, the cumulative native suite, and golden/safety provenance reconciliation.
-GitHub CI installs the locked dependencies and runs the same offline verification on pull requests and pushes to `main`.
+The `ci` workflow is switched off in the repository settings by choice, so pull requests and pushes to `main` run no GitHub checks.
 See the [build and offline verification instructions](docs/design/v1-typescript.md#build-and-offline-verification) for runtime and Linux test prerequisites.
 
 ## Tests and fixtures
@@ -76,6 +76,10 @@ Do not hand-edit the generated changelog.
 
 The release-please configuration uses the distinct `npm-v` tag namespace.
 The `.github/workflows/release-please.yml` workflow publishes to npm through trusted publishing when a release is created.
+A release is published only after the required checks pass on the exact commit being released.
+Its `verify` job runs `pnpm run test:full`, with the network namespace tier required, on the tagged commit with read-only repository access, and the `publish` job runs only after it passes.
+If `verify` fails, nothing is published.
+Fix the cause on `main` and merge the next release PR, or re-run the failed jobs of that workflow run if the failure did not come from the tagged code.
 Prereleases (`1.0.0-rc.N`) publish under `next` and never become `latest`.
 Release-please updates `package.json`, the lockfile root version, `src/version.ts`, and the manifest together, so do not edit them by hand for a release.
 Python artifacts remain installable, and a final notice-only PyPI release is separately gated on confirmation of the first npm publication.
