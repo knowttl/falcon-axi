@@ -1,7 +1,7 @@
 import https from "node:https";
 import http from "node:http";
 import tls from "node:tls";
-import type { Duplex } from "node:stream";
+import { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { CliError, object, parseRawResponse, parseResponse } from "../core.js";
 import { origin } from "../origin.js";
@@ -214,7 +214,9 @@ async function send(
     return await new Promise<Response>((resolve, reject) => {
       const socket = tunnel
         ? tls.connect({
-            socket: tunnel,
+            // Node 22.24 and 24.24 refuse a socket whose handle has unread bytes
+            // when a request takes it, and the proxy can answer before that.
+            socket: Duplex.from({ readable: tunnel, writable: tunnel }),
             servername: target.hostname,
             rejectUnauthorized: true,
           })
