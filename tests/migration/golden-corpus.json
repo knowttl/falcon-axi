@@ -1513,7 +1513,7 @@
   {
     "name": "scopes",
     "definitionSha256": "93ba8e1f147cdd2f91273e3dd6830538268a58fe59592fe8ed23840021e73cd0",
-    "expectedSha256": "057c32326455244c15418325c172e433344fec73a507832b1c5cd45ccd57e6e2"
+    "expectedSha256": "b83c427c22dea8c4d77cf7e1a20ba4b724cea149e3591d406916bb458d7b6026"
   },
   {
     "name": "search-start-scope-denied",

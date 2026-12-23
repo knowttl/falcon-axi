@@ -1,6 +1,6 @@
 {
   "name": "rtr run",
   "order": 2383,
-  "summary": "  rtr run                   preview or execute one read-only RTR command on one host",
-  "scopes": [{"scope": "Real time response:read", "access": "read", "required": "yes"}]
+  "summary": "  rtr run                   preview or execute one RTR command on one host",
+  "scopes": [{"scope": "Real time response:read", "access": "read", "required": "yes"}, {"scope": "Real time response:write", "access": "write", "required": "selected --command"}, {"scope": "Real time response (admin):write", "access": "write", "required": "selected --command"}]
 }

@@ -40,7 +40,7 @@ const declarations: Command[] = [
   {
     name: "rtr run",
     summary:
-      "  rtr run                   preview or execute one read-only RTR command on one host",
+      "  rtr run                   preview or execute one RTR command on one host",
     order: 2383,
     values: ["command", "confirm"],
     booleans: ["execute"],
@@ -50,6 +50,10 @@ const declarations: Command[] = [
       "RTR_ExecuteCommand",
       "RTR_CheckCommandStatus",
       "RTR_DeleteSession",
+      "RTR_ExecuteActiveResponderCommand",
+      "RTR_CheckActiveResponderCommandStatus",
+      "RTR_ExecuteAdminCommand",
+      "RTR_CheckAdminCommandStatus",
     ],
   },
   {

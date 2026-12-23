@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { CliError, object, parseRawResponse, parseResponse } from "../core.js";
 import { origin } from "../origin.js";
 import { hasDuplicateJsonMembers } from "../render.js";
-import { operation } from "./operations.js";
+import { operation, RTR_EXECUTION_EFFECTS } from "./operations.js";
 import { VERSION } from "../version.js";
 import { createLookup } from "./resolver.js";
 import {
@@ -126,7 +126,7 @@ async function send(
   }
   if (
     prepared.operationId &&
-    operation(prepared.operationId).effect === "rtr-read-only-execute" &&
+    RTR_EXECUTION_EFFECTS.has(operation(prepared.operationId).effect) &&
     !prepared.rtr
   )
     throw new CliError("READ_ONLY_VIOLATION", "RTR grant is missing");

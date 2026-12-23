@@ -16,6 +16,7 @@ import {
   rtrPolicy,
   validateRtrHost,
 } from "./rtr-policy.js";
+import type { RtrCommand } from "./rtr-policy.js";
 import type { Invocation } from "./parser.js";
 import { operation } from "./transport/operations.js";
 import { requestRtr } from "./transport/https.js";
@@ -42,7 +43,16 @@ export function inspectRtrGrant(grant: object): Claim {
   const claim = grants.get(grant);
   if (!claim) throw deny();
   validateRtrHost(claim.host);
-  parseRtr(claim.command, claim.allowed);
+  const parsed = parseRtr(claim.command, claim.allowed);
+  if (
+    ![
+      "RTR_InitSession",
+      "RTR_DeleteSession",
+      parsed.execute,
+      parsed.status,
+    ].includes(claim.id)
+  )
+    throw deny();
   origin(claim.origin, false);
   if (claim.id !== "RTR_DeleteSession" && readOnly()) throw deny();
   return claim;
@@ -158,7 +168,7 @@ export async function rtrRun(
   const { host, command, executing } = validateRtrInvocation(invocation);
   origin(base, false);
   const policy = credential.rtr ?? rtrPolicy(undefined);
-  const commandBase = parseRtr(command, policy.commands);
+  const parsed = parseRtr(command, policy.commands);
   if (executing && (credential.channel !== "file" || !policy.enabled))
     throw new CliError(
       "READ_ONLY_VIOLATION",
@@ -179,6 +189,14 @@ export async function rtrRun(
           profile: credential.profile,
           origin: base,
           enabled: policy.enabled,
+          effect: parsed.effect,
+          tier: parsed.tier,
+          required_scope: operation(parsed.execute).scopes.join(", "),
+          ...(parsed.effect === "write"
+            ? {
+                warning: `${parsed.name} changes the host or its files; Falcon runs it only when the API client holds ${operation(parsed.execute).scopes.join(", ")}`,
+              }
+            : {}),
           allowed_commands: [...policy.commands].sort(),
           execution_seconds: 50,
           cleanup_seconds: 10,
@@ -206,7 +224,7 @@ export async function rtrRun(
       await executeLocked(
         host,
         command,
-        commandBase,
+        parsed,
         policy.commands,
         credential,
         base,
@@ -224,7 +242,7 @@ export async function rtrRun(
 async function executeLocked(
   host: string,
   command: string,
-  commandBase: string,
+  parsed: RtrCommand,
   allowed: readonly string[],
   credential: Credential,
   base: string,
@@ -236,6 +254,7 @@ async function executeLocked(
     run,
     target: host,
     command,
+    effect: parsed.effect,
     authorization: "allowed",
     phase: "intent",
     command_outcome: "not_started",
@@ -288,7 +307,7 @@ async function executeLocked(
       if (!session || deleted || executed) throw deny();
       const derived = listing !== undefined && !sizeChecked;
       body = {
-        base_command: derived ? "ls" : commandBase,
+        base_command: derived ? "ls" : parsed.base,
         command_string: derived ? listing : command,
         session_id: session,
       };
@@ -312,12 +331,18 @@ async function executeLocked(
       deleted = true;
       query.set("session_id", session);
     } else throw deny();
-    const descriptor = operation(id);
+    const sent =
+      id === "RTR_ExecuteCommand"
+        ? parsed.execute
+        : id === "RTR_CheckCommandStatus"
+          ? parsed.status
+          : id;
+    const descriptor = operation(sent);
     const grant = Object.freeze({});
     grants.set(
       grant,
       Object.freeze({
-        id,
+        id: sent,
         host,
         command,
         allowed,
@@ -344,14 +369,14 @@ async function executeLocked(
       )
         throw new CliError(
           "UPSTREAM_ERROR",
-          `Falcon does not accept the RTR command ${commandBase}`,
+          `Falcon does not accept the RTR command ${parsed.base}`,
           [
             "The command may not exist on this host's platform, or only in the interactive RTR console",
             "Run `falcon-axi rtr run --help` for the commands and the platforms they were verified on",
           ],
         );
       if (response.status < 200 || response.status >= 300)
-        responseFailure(response, "RTR lifecycle", false, false, id);
+        responseFailure(response, "RTR lifecycle", false, false, sent);
       return response.body;
     } finally {
       grants.delete(grant);
@@ -480,7 +505,7 @@ async function executeLocked(
           );
     record.command_outcome = executed ? "unknown" : "not_started";
   } finally {
-    if (commandBase === "cat") {
+    if (parsed.base === "cat") {
       if (size !== undefined)
         truncated ||=
           Math.min(stdoutBytes, Buffer.byteLength(output)) < size ||
@@ -531,7 +556,7 @@ async function executeLocked(
     complete,
     truncated,
     cleanup: record.cleanup,
-    size_unverified: commandBase === "cat" && size === undefined,
+    size_unverified: parsed.base === "cat" && size === undefined,
   };
   if (failure) {
     Object.assign(failure.details, {
@@ -540,7 +565,7 @@ async function executeLocked(
       complete,
       truncated,
       cleanup: record.cleanup,
-      ...(commandBase === "cat" ? { size_unverified: size === undefined } : {}),
+      ...(parsed.base === "cat" ? { size_unverified: size === undefined } : {}),
       command_outcome: record.command_outcome,
     });
     if (record.cleanup === "unknown")

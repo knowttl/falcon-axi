@@ -23,6 +23,7 @@ test("S13 generated parser schema skill and catalog refuse drift and repair it",
     "docs/commands.md",
     "package.json",
     "artium-invocations.json",
+    "command-effects.json",
     ".typescript-build/scripts/typescript/generate.js",
   ]) {
     await mkdir(dirname(join(scratch, path)), { recursive: true });
@@ -41,6 +42,7 @@ test("S13 generated parser schema skill and catalog refuse drift and repair it",
     ".typescript-build/src/axi-credential.schema.json",
     "skills/falcon-axi/SKILL.md",
     "artium-invocations.json",
+    "command-effects.json",
   ]) {
     const target = join(scratch, path);
     const content = await readFile(target, "utf8");

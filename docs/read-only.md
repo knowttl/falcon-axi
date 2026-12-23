@@ -42,7 +42,9 @@ RTR operation admission and execution guards are owned by [N3's design contract]
 Use `falcon-axi rtr run <device_id> --command '<complete command>' --profile triage` for a local preview.
 See [N3's preview and refusal contract](design/v1.md#45-rtr-was-excluded-on-semantic-execution-grounds-and-captain-exception-n3-narrowly-reverses-it) for required local profile and credential resolution and refusal codes.
 Before executing, check [API client permissions](commands.md#api-client-permissions) and Falcon product entitlement.
-The selected profile must explicitly set `"rtr": {"enabled": true}` before execution; its optional `commands` array can only narrow the fixed read-only set.
+The selected profile must explicitly set `"rtr": {"enabled": true}` before execution; its optional `commands` array can only narrow the fixed command lists, and unset allows every listed command.
+The preview labels each command `effect: read` or `effect: write` and names the scope Falcon checks: `Real time response:read`, `Real time response:write` for responder commands, or `Real time response (admin):write` for admin commands.
+Falcon decides whether the API client may run the command, and falcon-axi passes Falcon's refusal on as `SCOPE_DENIED` after deleting the session.
 Add `--execute --confirm '<device_id>:<complete command>'` to execute exactly that host and command, including all arguments.
 The preview is flushed before any session creation, including for confirmed execution.
 READ_ONLY always overrides execution authorization; local previews and passive history remain available.

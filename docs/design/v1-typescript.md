@@ -177,6 +177,7 @@ S11 owns serialization, redaction, bounded records and lifecycle authority.
 ## Guarded RTR candidate
 
 `rtr run` restores local preview and the N3 execution surface without changing its four canonical operation descriptors.
+The N3 amendment adds the responder and admin execute and status descriptors and routes each command to its tier's pair (§4.5 of v1.md).
 The selected file profile must opt in, and exact host/command confirmation remains mandatory.
 The state-local retained lock is acquired before authentication and held through final journaling.
 The journal durably records intent, cleanup-unknown before init, and the returned session before either derived listing or selected execution.

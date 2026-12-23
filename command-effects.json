@@ -1,0 +1,468 @@
+{
+  "generatedBy": "pnpm run generate",
+  "tool": "falcon-axi",
+  "effects": {
+    "read": "reads Falcon data and changes nothing in the tenant or on a host",
+    "write": "changes the tenant, a host, or Falcon state",
+    "local": "touches only the local machine and sends nothing to Falcon",
+    "dynamic": "read or write depending on the call; the note says how"
+  },
+  "commands": [
+    {
+      "command": "detection summary",
+      "effect": "read"
+    },
+    {
+      "command": "detection list",
+      "effect": "read"
+    },
+    {
+      "command": "detection show",
+      "effect": "read"
+    },
+    {
+      "command": "detection process",
+      "effect": "read"
+    },
+    {
+      "command": "host list",
+      "effect": "read"
+    },
+    {
+      "command": "host show",
+      "effect": "read"
+    },
+    {
+      "command": "host logins",
+      "effect": "read"
+    },
+    {
+      "command": "host network",
+      "effect": "read"
+    },
+    {
+      "command": "host usb",
+      "effect": "write",
+      "note": "starts and stops an NG-SIEM search job"
+    },
+    {
+      "command": "account list",
+      "effect": "read"
+    },
+    {
+      "command": "account show",
+      "effect": "read"
+    },
+    {
+      "command": "asset list",
+      "effect": "read"
+    },
+    {
+      "command": "asset show",
+      "effect": "read"
+    },
+    {
+      "command": "application list",
+      "effect": "read"
+    },
+    {
+      "command": "login list",
+      "effect": "read"
+    },
+    {
+      "command": "iot list",
+      "effect": "read"
+    },
+    {
+      "command": "vuln show",
+      "effect": "read"
+    },
+    {
+      "command": "vuln list",
+      "effect": "read"
+    },
+    {
+      "command": "cve list",
+      "effect": "read"
+    },
+    {
+      "command": "cve show",
+      "effect": "read"
+    },
+    {
+      "command": "actor list",
+      "effect": "read"
+    },
+    {
+      "command": "actor show",
+      "effect": "read"
+    },
+    {
+      "command": "report list",
+      "effect": "read"
+    },
+    {
+      "command": "report show",
+      "effect": "read"
+    },
+    {
+      "command": "malware list",
+      "effect": "read"
+    },
+    {
+      "command": "malware show",
+      "effect": "read"
+    },
+    {
+      "command": "indicator list",
+      "effect": "read"
+    },
+    {
+      "command": "indicator show",
+      "effect": "read"
+    },
+    {
+      "command": "container list",
+      "effect": "read"
+    },
+    {
+      "command": "image list",
+      "effect": "read"
+    },
+    {
+      "command": "image vulnerabilities",
+      "effect": "read"
+    },
+    {
+      "command": "serverless list",
+      "effect": "read"
+    },
+    {
+      "command": "classification list",
+      "effect": "read"
+    },
+    {
+      "command": "classification show",
+      "effect": "read"
+    },
+    {
+      "command": "data-policy list",
+      "effect": "read"
+    },
+    {
+      "command": "data-policy show",
+      "effect": "read"
+    },
+    {
+      "command": "identity activity",
+      "effect": "write",
+      "note": "starts and stops an NG-SIEM search job"
+    },
+    {
+      "command": "search start",
+      "effect": "write",
+      "note": "creates an NG-SIEM search job"
+    },
+    {
+      "command": "search status",
+      "effect": "read"
+    },
+    {
+      "command": "search stop",
+      "effect": "write",
+      "note": "cancels an NG-SIEM search job"
+    },
+    {
+      "command": "identity list",
+      "effect": "read",
+      "note": "sends fixed Identity Protection GraphQL query documents"
+    },
+    {
+      "command": "identity show",
+      "effect": "read",
+      "note": "sends fixed Identity Protection GraphQL query documents"
+    },
+    {
+      "command": "identity timeline",
+      "effect": "read",
+      "note": "sends fixed Identity Protection GraphQL query documents"
+    },
+    {
+      "command": "identity assessment",
+      "effect": "read",
+      "note": "sends fixed Identity Protection GraphQL query documents"
+    },
+    {
+      "command": "identity graphql",
+      "effect": "dynamic",
+      "note": "resolved per call: a query document is a read and a mutation document is a write"
+    },
+    {
+      "command": "identity sensor list",
+      "effect": "read"
+    },
+    {
+      "command": "identity sensor aggregate",
+      "effect": "read"
+    },
+    {
+      "command": "identity sensor show",
+      "effect": "read"
+    },
+    {
+      "command": "identity rule list",
+      "effect": "read"
+    },
+    {
+      "command": "identity rule show",
+      "effect": "read"
+    },
+    {
+      "command": "identity rule create",
+      "effect": "write"
+    },
+    {
+      "command": "identity rule delete",
+      "effect": "write"
+    },
+    {
+      "command": "identity traffic-exclusion remove",
+      "effect": "write",
+      "note": "sends one fixed Identity Protection GraphQL mutation"
+    },
+    {
+      "command": "ioc list",
+      "effect": "read"
+    },
+    {
+      "command": "ioc show",
+      "effect": "read"
+    },
+    {
+      "command": "ioc hosts",
+      "effect": "read"
+    },
+    {
+      "command": "ioc processes",
+      "effect": "read"
+    },
+    {
+      "command": "process show",
+      "effect": "read"
+    },
+    {
+      "command": "process tree",
+      "effect": "read"
+    },
+    {
+      "command": "sandbox list",
+      "effect": "read"
+    },
+    {
+      "command": "sandbox show",
+      "effect": "read"
+    },
+    {
+      "command": "file-change list",
+      "effect": "read"
+    },
+    {
+      "command": "file-change show",
+      "effect": "read"
+    },
+    {
+      "command": "malquery show",
+      "effect": "read"
+    },
+    {
+      "command": "malquery quota",
+      "effect": "read"
+    },
+    {
+      "command": "malquery search",
+      "effect": "write",
+      "note": "creates a MalQuery search job"
+    },
+    {
+      "command": "malquery status",
+      "effect": "read"
+    },
+    {
+      "command": "host-group list",
+      "effect": "read"
+    },
+    {
+      "command": "host-group members",
+      "effect": "read"
+    },
+    {
+      "command": "policy list",
+      "effect": "read"
+    },
+    {
+      "command": "policy members",
+      "effect": "read"
+    },
+    {
+      "command": "policy show",
+      "effect": "read"
+    },
+    {
+      "command": "cloud-asset list",
+      "effect": "read"
+    },
+    {
+      "command": "cloud-asset show",
+      "effect": "read"
+    },
+    {
+      "command": "iom list",
+      "effect": "read"
+    },
+    {
+      "command": "iom show",
+      "effect": "read"
+    },
+    {
+      "command": "cloud-risk list",
+      "effect": "read"
+    },
+    {
+      "command": "shield list",
+      "effect": "read"
+    },
+    {
+      "command": "shield show",
+      "effect": "read"
+    },
+    {
+      "command": "exclusion list",
+      "effect": "read"
+    },
+    {
+      "command": "exclusion show",
+      "effect": "read"
+    },
+    {
+      "command": "quarantine list",
+      "effect": "read"
+    },
+    {
+      "command": "quarantine show",
+      "effect": "read"
+    },
+    {
+      "command": "firewall rule list",
+      "effect": "read"
+    },
+    {
+      "command": "firewall rule show",
+      "effect": "read"
+    },
+    {
+      "command": "firewall group list",
+      "effect": "read"
+    },
+    {
+      "command": "ioa group list",
+      "effect": "read"
+    },
+    {
+      "command": "correlation-rule list",
+      "effect": "read"
+    },
+    {
+      "command": "case list",
+      "effect": "read"
+    },
+    {
+      "command": "case show",
+      "effect": "read"
+    },
+    {
+      "command": "rtr session list",
+      "effect": "read"
+    },
+    {
+      "command": "rtr session show",
+      "effect": "read"
+    },
+    {
+      "command": "rtr audit list",
+      "effect": "read"
+    },
+    {
+      "command": "rtr run",
+      "effect": "dynamic",
+      "note": "resolved per command: read commands open and delete a session on the host, and responder, admin and eventlog backup or export commands are writes; the preview shows effect"
+    },
+    {
+      "command": "raw get",
+      "effect": "read",
+      "note": "sends one GET to a validated route; Falcon decides access"
+    },
+    {
+      "command": "raw write",
+      "effect": "write",
+      "note": "sends one caller-chosen write without the write gate"
+    },
+    {
+      "command": "auth status",
+      "effect": "read",
+      "note": "mints a token to check the credential"
+    },
+    {
+      "command": "profile list",
+      "effect": "local",
+      "note": "reads the local credential file"
+    },
+    {
+      "command": "config path",
+      "effect": "local",
+      "note": "prints the local configuration path"
+    },
+    {
+      "command": "scopes",
+      "effect": "local",
+      "note": "prints the offline scope matrix"
+    },
+    {
+      "command": "sensor-usage list",
+      "effect": "read"
+    },
+    {
+      "command": "recon-rule list",
+      "effect": "read"
+    },
+    {
+      "command": "recon-rule show",
+      "effect": "read"
+    },
+    {
+      "command": "recon-notification list",
+      "effect": "read"
+    },
+    {
+      "command": "recon-notification show",
+      "effect": "read"
+    },
+    {
+      "command": "recon-record list",
+      "effect": "read"
+    },
+    {
+      "command": "recon-record show",
+      "effect": "read"
+    },
+    {
+      "command": "setup",
+      "effect": "local",
+      "note": "prints offline installation and credential guidance"
+    },
+    {
+      "command": "setup hooks",
+      "effect": "local",
+      "note": "writes local agent hook settings"
+    }
+  ]
+}

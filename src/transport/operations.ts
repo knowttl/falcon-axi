@@ -23,6 +23,14 @@ const exceptions: Readonly<Record<string, readonly string[]>> = Object.freeze({
     "RTR_CheckCommandStatus",
     "RTR_DeleteSession",
   ]),
+  "rtr-responder-execute": Object.freeze([
+    "RTR_ExecuteActiveResponderCommand",
+    "RTR_CheckActiveResponderCommandStatus",
+  ]),
+  "rtr-admin-execute": Object.freeze([
+    "RTR_ExecuteAdminCommand",
+    "RTR_CheckAdminCommandStatus",
+  ]),
   "malquery-search": Object.freeze([
     "PostMalQueryExactSearchV1",
     "PostMalQueryFuzzySearchV1",
@@ -36,6 +44,8 @@ const exceptionScopes: Readonly<Record<string, string>> = Object.freeze({
   "search-lifecycle": "NGSIEM:write",
   "graphql-query": "Identity Protection GraphQL:write",
   "rtr-read-only-execute": "Real time response:read",
+  "rtr-responder-execute": "Real time response:write",
+  "rtr-admin-execute": "Real time response (admin):write",
   "malquery-search": "MalQuery:write",
   "identity-policy-write": "Identity Protection Policy Rules:write",
 });
@@ -75,9 +85,9 @@ const registry: Record<string, Descriptor> = Object.create(null) as Record<
   Descriptor
 >;
 if (
-  rows.length !== 117 ||
+  rows.length !== 121 ||
   createHash("sha256").update(JSON.stringify(rows)).digest("hex") !==
-    "92173388eb5596bc1a4f03965c97771560471af63c9fd3a5e919a5ae138edeb7"
+    "578218585f47f5f68b59dd268050b6fff760c790639180877a5db52d62c4eb7c"
 )
   throw new Error("Canonical operation authority changed");
 for (const row of rows) {
@@ -113,3 +123,16 @@ export function operation(id: string): Descriptor {
   return registry[id]!;
 }
 export const operationIds = Object.freeze(Object.keys(registry));
+export const RTR_COMMAND_SCOPES: ReadonlySet<string> = Object.freeze(
+  new Set([
+    exceptionScopes["rtr-responder-execute"]!,
+    exceptionScopes["rtr-admin-execute"]!,
+  ]),
+);
+export const RTR_EXECUTION_EFFECTS: ReadonlySet<string> = Object.freeze(
+  new Set([
+    "rtr-read-only-execute",
+    "rtr-responder-execute",
+    "rtr-admin-execute",
+  ]),
+);

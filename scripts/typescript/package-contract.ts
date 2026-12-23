@@ -93,6 +93,7 @@ try {
       "native/prebuilds/linux-x64.node",
       "native/prebuilds/win32-x64.node",
       "artium-invocations.json",
+      "command-effects.json",
       "skills/falcon-axi/SKILL.md",
     ];
     for (const path of required)

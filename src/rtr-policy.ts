@@ -17,12 +17,95 @@ export const RTR_COMMANDS = Object.freeze([
   "reg query",
   "users",
 ]);
+export const RTR_HOST_FILE_COMMANDS = Object.freeze([
+  "eventlog backup",
+  "eventlog export",
+]);
+export const RTR_RESPONDER_COMMANDS = Object.freeze([
+  "cp",
+  "encrypt",
+  "get",
+  "kill",
+  "map",
+  "memdump",
+  "mkdir",
+  "mv",
+  "reg delete",
+  "reg load",
+  "reg set",
+  "reg unload",
+  "restart",
+  "rm",
+  "runscript",
+  "shutdown",
+  "tar",
+  "umount",
+  "unmap",
+  "update history",
+  "update install",
+  "update list",
+  "update query",
+  "xmemdump",
+  "zip",
+]);
+export const RTR_ADMIN_COMMANDS = Object.freeze([
+  "cswindiag",
+  "falconscript",
+  "put",
+  "put-and-run",
+  "run",
+]);
+export const RTR_ALL_COMMANDS = Object.freeze([
+  ...RTR_COMMANDS,
+  ...RTR_HOST_FILE_COMMANDS,
+  ...RTR_RESPONDER_COMMANDS,
+  ...RTR_ADMIN_COMMANDS,
+]);
+export type RtrTier = "read" | "responder" | "admin";
+export interface RtrCommand {
+  readonly name: string;
+  readonly base: string;
+  readonly tier: RtrTier;
+  readonly effect: "read" | "write";
+  readonly execute: string;
+  readonly status: string;
+}
+const TIERS: Readonly<
+  Record<RtrTier, { readonly execute: string; readonly status: string }>
+> = Object.freeze({
+  read: { execute: "RTR_ExecuteCommand", status: "RTR_CheckCommandStatus" },
+  responder: {
+    execute: "RTR_ExecuteActiveResponderCommand",
+    status: "RTR_CheckActiveResponderCommandStatus",
+  },
+  admin: {
+    execute: "RTR_ExecuteAdminCommand",
+    status: "RTR_CheckAdminCommandStatus",
+  },
+});
+const SUBCOMMAND_FAMILIES = Object.freeze(["eventlog", "reg", "update"]);
+export function rtrCommand(name: string): RtrCommand {
+  const tier: RtrTier =
+    RTR_COMMANDS.includes(name) || RTR_HOST_FILE_COMMANDS.includes(name)
+      ? "read"
+      : RTR_RESPONDER_COMMANDS.includes(name)
+        ? "responder"
+        : "admin";
+  return {
+    name,
+    base: name.split(" ", 1)[0]!,
+    tier,
+    effect: RTR_COMMANDS.includes(name) ? "read" : "write",
+    ...TIERS[tier],
+  };
+}
 export interface RtrPolicy {
   readonly enabled: boolean;
   readonly commands: readonly string[];
 }
 export function rtrPolicy(value: unknown): RtrPolicy {
-  if (value === undefined) return { enabled: false, commands: RTR_COMMANDS };
+  if (value === undefined)
+    return { enabled: false, commands: RTR_ALL_COMMANDS };
   if (
     !object(value) ||
     typeof value.enabled !== "boolean" ||
@@ -31,7 +114,7 @@ export function rtrPolicy(value: unknown): RtrPolicy {
       (!Array.isArray(value.commands) ||
         value.commands.some(
           (item: unknown) =>
-            typeof item !== "string" || !RTR_COMMANDS.includes(item),
+            typeof item !== "string" || !RTR_ALL_COMMANDS.includes(item),
         )))
   )
     throw new CliError(
@@ -42,7 +125,7 @@ export function rtrPolicy(value: unknown): RtrPolicy {
     enabled: value.enabled,
     commands:
       value.commands === undefined
-        ? RTR_COMMANDS
+        ? RTR_ALL_COMMANDS
         : [...new Set(value.commands as string[])],
   };
 }
@@ -78,8 +161,11 @@ export function commandTokens(command: string): string[] {
   }
   return tokens;
 }
-export function parseRtr(command: string, allowed: readonly string[]): string {
-  if (allowed.some((name) => !RTR_COMMANDS.includes(name)))
+export function parseRtr(
+  command: string,
+  allowed: readonly string[],
+): RtrCommand {
+  if (allowed.some((name) => !RTR_ALL_COMMANDS.includes(name)))
     throw new CliError(
       "CONFIG_INVALID",
       "RTR command restriction cannot widen the standard set",
@@ -87,39 +173,67 @@ export function parseRtr(command: string, allowed: readonly string[]): string {
   if (
     !command ||
     Buffer.byteLength(command) > 4096 ||
-    /[\x00-\x1f\x7f;|&<>`$\u0085\u2028\u2029]/.test(command)
+    /[\x00-\x1f\x7f\u0085\u2028\u2029]/.test(command)
   )
     throw new CliError(
       "VALIDATION_ERROR",
-      "RTR requires one command without shell syntax or control characters",
+      "RTR requires one command without control characters",
     );
   const tokens = commandTokens(command);
   if (!tokens.length)
     throw new CliError("VALIDATION_ERROR", "RTR command is empty");
-  if (
-    tokens.some(
-      (token) =>
-        /[()]/.test(token) &&
-        !(["'", '"'].includes(token[0]!) && token.at(-1) === token[0]),
-    )
-  )
+  const name =
+    SUBCOMMAND_FAMILIES.includes(tokens[0]!) &&
+    RTR_ALL_COMMANDS.includes(`${tokens[0]} ${tokens[1] ?? ""}`)
+      ? `${tokens[0]} ${tokens[1]}`
+      : tokens[0] === "eventlog" && ["view", "list"].includes(tokens[1] ?? "")
+        ? "eventlog"
+        : tokens[0]!;
+  if (!RTR_ALL_COMMANDS.includes(name) && /[;|&<>`$()]/.test(tokens[0]!))
     throw new CliError(
       "VALIDATION_ERROR",
-      "RTR parentheses require a quoted data argument",
+      "RTR requires one command without shell syntax or control characters",
     );
-  const base =
-    tokens[0] === "reg" && tokens[1] === "query" ? "reg query" : tokens[0]!;
-  if (!allowed.includes(base))
+  if (
+    !RTR_ALL_COMMANDS.includes(name) ||
+    (SUBCOMMAND_FAMILIES.includes(name) && name !== "eventlog") ||
+    (name === "eventlog" && !["view", "list"].includes(tokens[1] ?? ""))
+  )
     throw new CliError(
       "READ_ONLY_VIOLATION",
-      "RTR command is outside the effective read-only command set",
+      "RTR command is outside the commands Falcon's command API accepts",
+      [
+        "Run `falcon-axi rtr run --help` for the accepted commands and their subcommands",
+      ],
     );
-  if (base === "eventlog" && !["view", "list"].includes(tokens[1] ?? ""))
+  const parsed = rtrCommand(name);
+  if (parsed.effect === "read") {
+    if (/[;|&<>`$]/.test(command))
+      throw new CliError(
+        "VALIDATION_ERROR",
+        "RTR requires one command without shell syntax or control characters",
+      );
+    if (
+      tokens.some(
+        (token) =>
+          /[()]/.test(token) &&
+          !(["'", '"'].includes(token[0]!) && token.at(-1) === token[0]),
+      )
+    )
+      throw new CliError(
+        "VALIDATION_ERROR",
+        "RTR parentheses require a quoted data argument",
+      );
+  }
+  if (!allowed.includes(name))
     throw new CliError(
       "READ_ONLY_VIOLATION",
-      "eventlog permits only view and list",
+      "RTR command is outside the profile's rtr.commands restriction",
+      [
+        "Add the command to the selected profile's rtr.commands, or remove rtr.commands so Falcon decides from the API client's scopes",
+      ],
     );
-  return base === "reg query" ? "reg" : base;
+  return parsed;
 }
 export function validateRtrHost(host: string): void {
   if (host.length !== 32 || !/^[a-fA-F0-9]{32}$/.test(host))
