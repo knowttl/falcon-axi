@@ -107,7 +107,7 @@ Names omit the `falcon-axi` prefix; positional arguments stay inside code spans.
 | `rtr session list` | read sessions |
 | `rtr session show <id>` | read one record |
 | `rtr audit list` | read audit_sessions |
-| `rtr run` | preview or execute one read-only RTR command on one host |
+| `rtr run` | preview or execute one RTR command on one host |
 | `raw get` | read one Falcon API path with the selected profile |
 | `raw write` | send one Falcon API write with the selected profile |
 | `auth status` | whether a credential resolved, and where to |
@@ -183,6 +183,8 @@ Run `falcon-axi scopes` to inspect the matrix offline.
 | `Cases:read` | case list, case show | yes |
 | `Real time response:read` | rtr session list, rtr session show, rtr run | yes |
 | `Real time response audit:read` | rtr audit list | yes |
+| `Real time response:write` | rtr run | selected --command |
+| `Real time response (admin):write` | rtr run | selected --command |
 | `Sensor Usage:read` | sensor-usage list | yes |
 | `Monitoring rules (Falcon Intelligence Recon):read` | recon-rule list, recon-rule show, recon-notification list, recon-notification show, recon-record list, recon-record show | yes |
 <!-- permissions:end -->
@@ -1786,11 +1788,21 @@ Verified on both Windows and Linux: cat, cd, env, filehash, ls, mount, netstat, 
 Verified on Windows only: eventlog, getsid, ipconfig, reg query.
 Verified on Linux only: ifconfig, users.
 Accepted on neither Windows nor Linux, because it is a macOS command and macOS was not tested: csrutil.
-eventlog permits only view and list; help, clear and history exist only in the interactive console.
-No shell syntax; eventlog backup/export, scripts, and file transfers are excluded.
+Read commands use Real time response:read, and eventlog reads only with view or list.
+Write commands change the host or its files, and the preview labels them effect: write:
+  eventlog backup, eventlog export (Real time response:read)
+  responder (Real time response:write): cp, encrypt, get, kill, map, memdump, mkdir, mv, reg delete, reg load, reg set, reg unload, restart, rm, runscript, shutdown, tar, umount, unmap, update history, update install, update list, update query, xmemdump, zip
+  admin (Real time response (admin):write): cswindiag, falconscript, put, put-and-run, run
+Write commands were not run on a host by falcon-axi.
+Falcon decides from the API client's scopes and RTR role, and its refusal is passed on as SCOPE_DENIED.
+An unset rtr.commands allows every command above. A list narrows it.
+help, clear and history exist only in the interactive console.
+Read commands refuse shell syntax. Write commands pass it to Falcon as data, for example runscript -Raw.
+get uploads the file to the Falcon cloud. falcon-axi does not download it.
 Examples:
   falcon-axi rtr run aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --command ps --profile triage
   falcon-axi rtr run aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --command ps --profile triage --execute --confirm 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:ps'
+  falcon-axi rtr run aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --command 'kill 4242' --profile triage
 ```
 
 ## raw get

@@ -784,6 +784,7 @@ before(async () => {
         "LICENSE",
         "README.md",
         "artium-invocations.json",
+        "command-effects.json",
       ].includes(file.path) ||
         (file.path.startsWith("skills/falcon-axi/") &&
           file.path.endsWith(".md")) ||

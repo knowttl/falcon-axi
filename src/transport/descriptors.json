@@ -154,6 +154,62 @@
     }
   },
   {
+    "id": "RTR_ExecuteActiveResponderCommand",
+    "method": "POST",
+    "path": "/real-time-response/entities/active-responder-command/v1",
+    "scopes": [
+      "Real time response:write"
+    ],
+    "effect": "rtr-responder-execute",
+    "evidence": {
+      "doc_url": "https://developer.crowdstrike.com/api-reference/collections/real-time-response/#rtr-executeactiverespondercommand",
+      "doc_scope": "Real time response: WRITE",
+      "falcon_mcp": "falcon-mcp has no tool for RTR_ExecuteActiveResponderCommand. falconpy/_endpoint/_real_time_response.py maps RTR_ExecuteActiveResponderCommand to POST /real-time-response/entities/active-responder-command/v1. falconjs wraps RTR_ExecuteActiveResponderCommand in src/apis/RealTimeResponseApi.ts with the real-time-response:write OAuth2 scope; PSFalcon wraps RTR_ExecuteActiveResponderCommand as Invoke-FalconResponderCommand."
+    }
+  },
+  {
+    "id": "RTR_CheckActiveResponderCommandStatus",
+    "method": "GET",
+    "path": "/real-time-response/entities/active-responder-command/v1",
+    "scopes": [
+      "Real time response:write"
+    ],
+    "effect": "rtr-responder-execute",
+    "evidence": {
+      "doc_url": "https://developer.crowdstrike.com/api-reference/collections/real-time-response/#rtr-checkactiverespondercommandstatus",
+      "doc_scope": "Real time response: WRITE",
+      "falcon_mcp": "falcon-mcp has no tool for RTR_CheckActiveResponderCommandStatus. falconpy/_endpoint/_real_time_response.py maps RTR_CheckActiveResponderCommandStatus to GET /real-time-response/entities/active-responder-command/v1. falconjs wraps RTR_CheckActiveResponderCommandStatus in src/apis/RealTimeResponseApi.ts with the real-time-response:write OAuth2 scope; PSFalcon wraps RTR_CheckActiveResponderCommandStatus as Confirm-FalconResponderCommand."
+    }
+  },
+  {
+    "id": "RTR_ExecuteAdminCommand",
+    "method": "POST",
+    "path": "/real-time-response/entities/admin-command/v1",
+    "scopes": [
+      "Real time response (admin):write"
+    ],
+    "effect": "rtr-admin-execute",
+    "evidence": {
+      "doc_url": "https://developer.crowdstrike.com/api-reference/collections/real-time-response-admin/#rtr-executeadmincommand",
+      "doc_scope": "Real time response (admin): WRITE",
+      "falcon_mcp": "falcon-mcp has no tool for RTR_ExecuteAdminCommand. falconpy/_endpoint/_real_time_response_admin.py maps RTR_ExecuteAdminCommand to POST /real-time-response/entities/admin-command/v1. falconjs wraps RTR_ExecuteAdminCommand in src/apis/RealTimeResponseAdminApi.ts with the real-time-response-admin:write OAuth2 scope; PSFalcon wraps RTR_ExecuteAdminCommand as Invoke-FalconAdminCommand."
+    }
+  },
+  {
+    "id": "RTR_CheckAdminCommandStatus",
+    "method": "GET",
+    "path": "/real-time-response/entities/admin-command/v1",
+    "scopes": [
+      "Real time response (admin):write"
+    ],
+    "effect": "rtr-admin-execute",
+    "evidence": {
+      "doc_url": "https://developer.crowdstrike.com/api-reference/collections/real-time-response-admin/#rtr-checkadmincommandstatus",
+      "doc_scope": "Real time response (admin): WRITE",
+      "falcon_mcp": "falcon-mcp has no tool for RTR_CheckAdminCommandStatus. falconpy/_endpoint/_real_time_response_admin.py maps RTR_CheckAdminCommandStatus to GET /real-time-response/entities/admin-command/v1. falconjs wraps RTR_CheckAdminCommandStatus in src/apis/RealTimeResponseAdminApi.ts with the real-time-response-admin:write OAuth2 scope; PSFalcon wraps RTR_CheckAdminCommandStatus as Confirm-FalconAdminCommand."
+    }
+  },
+  {
     "id": "QueryMalwareEntities",
     "method": "GET",
     "path": "/intel/combined/malware/v1",

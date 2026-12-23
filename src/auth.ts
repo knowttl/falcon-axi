@@ -170,6 +170,21 @@ export function responseFailure(
         ],
         { required_scopes: [...scopes] },
       );
+    if (
+      ["rtr-responder-execute", "rtr-admin-execute"].includes(
+        operation(operationId).effect,
+      )
+    )
+      throw new CliError(
+        "SCOPE_DENIED",
+        "Falcon refused this RTR command for this API client",
+        [
+          `Falcon needs ${scopes.join(" and ")} on the API client, and an RTR role that permits the command, before it runs this command`,
+          "Grant it in the Falcon console under Support and resources > API clients and keys, or choose a command the client is permitted to run",
+          "Run `falcon-axi scopes` for the matrix",
+        ],
+        { required_scopes: [...scopes] },
+      );
     if (token && member)
       throw new CliError(
         "TENANT_DENIED",

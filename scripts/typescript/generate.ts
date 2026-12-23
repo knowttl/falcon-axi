@@ -15,7 +15,11 @@ import {
   DESCRIPTION,
 } from "../../src/metadata.js";
 import { HOME_GUIDANCE } from "../../src/skill.js";
-import { operation } from "../../src/transport/operations.js";
+import { commandEffectsDocument } from "../../src/command-effects.js";
+import {
+  operation,
+  RTR_COMMAND_SCOPES,
+} from "../../src/transport/operations.js";
 import documents from "../../src/transport/documents.json" with { type: "json" };
 import help from "../../src/help.json" with { type: "json" };
 import searchHelp from "../../src/search-help.json" with { type: "json" };
@@ -97,7 +101,7 @@ for (const spec of commands)
     scopeGroups.set(scope, names);
   }
 const scopeRow = ([scope, names]: [string, string[]]): string =>
-  `| \`${scope}\` | ${names.join(", ")} | ${names.every((name) => /^(policy|exclusion) /.test(name)) ? "selected --type" : "yes"} |`;
+  `| \`${scope}\` | ${names.join(", ")} | ${names.every((name) => /^(policy|exclusion) /.test(name)) ? "selected --type" : RTR_COMMAND_SCOPES.has(scope) ? "selected --command" : "yes"} |`;
 const reference =
   [
     "# Command reference",
@@ -198,6 +202,10 @@ const catalog = {
 expected.set(
   "artium-invocations.json",
   JSON.stringify(catalog, null, 2) + "\n",
+);
+expected.set(
+  "command-effects.json",
+  JSON.stringify(commandEffectsDocument(), null, 2) + "\n",
 );
 const references = readdirSync(join(root, "skills/falcon-axi/references"));
 for (const name of references)

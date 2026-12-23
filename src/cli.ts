@@ -10,7 +10,7 @@ import { authenticate } from "./auth.js";
 import { resolveOrigin, REGIONS } from "./origin.js";
 import { render, Raw, registerMemberCid } from "./render.js";
 import { commands, DESCRIPTION } from "./metadata.js";
-import { operation } from "./transport/operations.js";
+import { operation, RTR_COMMAND_SCOPES } from "./transport/operations.js";
 import { parse, filterOf } from "./parser.js";
 import { investigate } from "./investigation.js";
 import { Domain, quote } from "./domain.js";
@@ -260,7 +260,9 @@ export async function main(argv: string[], bin?: string): Promise<number> {
               commands: names.join(", "),
               required: names.every((name) => /^(policy|exclusion) /.test(name))
                 ? "selected --type"
-                : "yes",
+                : RTR_COMMAND_SCOPES.has(scope)
+                  ? "selected --command"
+                  : "yes",
             })),
             member_cid_token_scope: new Raw(
               "unresolved (Flight Control read may be required; see design section 17.7)",
@@ -268,11 +270,12 @@ export async function main(argv: string[], bin?: string): Promise<number> {
           },
           [
             "Grant these scopes in the Falcon console under Support and resources > API clients and keys",
-            "Registered commands need read access and only the listed NGSIEM:write, Identity Protection GraphQL:write, MalQuery:write, and Identity Protection Policy Rules:write scopes; raw routes require the scopes Falcon documents for each chosen operation",
+            "Registered commands need read access and only the listed NGSIEM:write, Identity Protection GraphQL:write, MalQuery:write, Identity Protection Policy Rules:write, and RTR write scopes; raw routes require the scopes Falcon documents for each chosen operation",
             "Identity commands send fixed read queries and parser-checked query or mutation documents under N2; identity rule create sends one fixed policy-rule body and identity rule delete removes one policy rule by identifier, both behind the write gate; identity traffic-exclusion remove sends one fixed traffic inspection exclusion mutation behind the same gate; raw writes under N5 can also send caller-supplied GraphQL",
             "Omit NGSIEM:write and `search start`, `search stop`, and `identity activity` fail with SCOPE_DENIED",
             "Omit Identity Protection GraphQL:write and `identity list`, `identity show`, `identity timeline`, `identity assessment`, `identity graphql`, and `identity traffic-exclusion remove` fail with SCOPE_DENIED",
             "Omit Identity Protection Policy Rules:write and `identity rule create` and `identity rule delete` fail with SCOPE_DENIED",
+            "Real time response:write and Real time response (admin):write are needed only for the responder and admin `rtr run` commands; Falcon refuses those commands with SCOPE_DENIED without them",
             "MalQuery:write needs Falcon MalQuery licensing and admits only bounded exact/fuzzy search under N4; hunt and sample downloads remain excluded",
             "Assets:read is license-gated to Falcon Discover or Exposure Management; omit it and the `account`, `asset`, `application`, and `login` commands fail with SCOPE_DENIED",
           ],

@@ -41,7 +41,7 @@ export async function expectedDocument(name: string): Promise<string> {
     [...groups]
       .map(
         ([scope, group]) =>
-          `  ${JSON.stringify(scope)},${group.access},${group.names.length > 1 ? JSON.stringify(group.names.join(", ")) : group.names[0]},${group.required.size === 1 && group.required.has("selected --type") ? "selected --type" : "yes"}`,
+          `  ${JSON.stringify(scope)},${group.access},${group.names.length > 1 ? JSON.stringify(group.names.join(", ")) : group.names[0]},${group.required.size === 1 ? [...group.required][0] : "yes"}`,
       )
       .join("\n");
   let expected = await readFile(resolve(root, `${name}.txt`), "utf8");

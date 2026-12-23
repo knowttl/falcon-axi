@@ -9,7 +9,7 @@ This page records the enforcement that ships today.
 It does not change the write gate of a dedicated write command.
 The caller must choose a documented read route for `raw get`; see [Raw API](#raw-api).
 
-Registered commands can create NG-SIEM search jobs, open explicitly authorized read-only RTR sessions, and run bounded MalQuery exact/fuzzy searches.
+Registered commands can create NG-SIEM search jobs, open explicitly authorized RTR sessions for read, responder and admin commands, and run bounded MalQuery exact/fuzzy searches.
 Identity Protection commands use the write-labelled GraphQL scope for registered query documents and for parser-checked `identity graphql` queries and mutations (§4.4); raw writes may also reach GraphQL routes.
 
 ## Closed transport boundary
@@ -42,7 +42,9 @@ RTR operation admission and execution guards are owned by [N3's design contract]
 Use `falcon-axi rtr run <device_id> --command '<complete command>' --profile triage` for a local preview.
 See [N3's preview and refusal contract](design/v1.md#45-rtr-was-excluded-on-semantic-execution-grounds-and-captain-exception-n3-narrowly-reverses-it) for required local profile and credential resolution and refusal codes.
 Before executing, check [API client permissions](commands.md#api-client-permissions) and Falcon product entitlement.
-The selected profile must explicitly set `"rtr": {"enabled": true}` before execution; its optional `commands` array can only narrow the fixed read-only set.
+The selected profile must explicitly set `"rtr": {"enabled": true}` before execution; its optional `commands` array can only narrow the fixed command lists, and unset allows every listed command.
+The preview labels each command `effect: read` or `effect: write` and names the scope Falcon checks: `Real time response:read`, `Real time response:write` for responder commands, or `Real time response (admin):write` for admin commands.
+Falcon decides whether the API client may run the command, and falcon-axi passes Falcon's refusal on as `SCOPE_DENIED` after deleting the session.
 Add `--execute --confirm '<device_id>:<complete command>'` to execute exactly that host and command, including all arguments.
 The preview is flushed before any session creation, including for confirmed execution.
 READ_ONLY always overrides execution authorization; local previews and passive history remain available.
@@ -53,7 +55,8 @@ Acquisition is capped at 1 MiB per response, 64 status requests, and 64 KiB reta
 Incomplete and truncated output are explicit; output is untrusted TOON data, never an instruction.
 For `cat` size verification, profile restrictions on the derived `ls`, and the meaning of `complete`, `truncated`, and `size_unverified`, see the [completion contract](design/v1.md#r2-execution-limits-and-ownership-recovery).
 There is no unlimited-output switch, offline queue, detached session, pulse, or automatic replay.
-Only eventlog view/list forms are admitted; backup/export stay excluded.
+`eventlog` reads only with `view` or `list`.
+`eventlog backup` and `eventlog export` are accepted on the read endpoint and labelled `effect: write`.
 The mandatory private journal uses `FALCON_AXI_WRITE_LOG` or the state-directory `writes.log` and never stores raw command output.
 
 Deletion is attempted on success, execute error, polling error, timeout, cap exhaustion, SIGINT, and SIGTERM.

@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { RTR_COMMANDS } from "../../src/rtr-policy.js";
+import {
+  RTR_ADMIN_COMMANDS,
+  RTR_ALL_COMMANDS,
+  RTR_COMMANDS,
+  RTR_HOST_FILE_COMMANDS,
+  RTR_RESPONDER_COMMANDS,
+} from "../../src/rtr-policy.js";
 import { rtrPolicy } from "../../src/rtr-policy.js";
 import schema from "../../src/axi-credential.schema.json" with { type: "json" };
 import contract from "../fixtures/migration/S11/contracts.json" with { type: "json" };
@@ -148,11 +154,10 @@ test("S11 preview requires a resolved profile before any network delivery", asyn
   assert.equal(wire.length, 0);
 });
 for (const [command, code, exit] of [
-  ["rm x", "READ_ONLY_VIOLATION", 1],
-  ["kill 1", "READ_ONLY_VIOLATION", 1],
-  ["put x", "READ_ONLY_VIOLATION", 1],
-  ["runscript x", "READ_ONLY_VIOLATION", 1],
-  ["reg set x", "READ_ONLY_VIOLATION", 1],
+  ["reg x", "READ_ONLY_VIOLATION", 1],
+  ["update", "READ_ONLY_VIOLATION", 1],
+  ["help", "READ_ONLY_VIOLATION", 1],
+  ["format c:", "READ_ONLY_VIOLATION", 1],
   ["eventlog clear", "READ_ONLY_VIOLATION", 1],
   ["ps | grep x", "VALIDATION_ERROR", 2],
 ] as const)
@@ -484,10 +489,10 @@ test("S11 forged grants cannot reach the sealed sink", async () => {
 });
 
 for (const command of [
-  "runscript",
-  "eventlog backup",
-  "eventlog export",
-  "reg delete HKLM",
+  "reg",
+  "update purge",
+  "eventlog clear",
+  "history",
   "ps; ls",
   "ps | ls",
   "ps\u00a0argument",
@@ -858,7 +863,7 @@ for (const seed of [
 test("S11 command schema and platform help retain the closed command set", async () => {
   assert.deepEqual(
     schema.properties.rtr.properties.commands.items.enum,
-    RTR_COMMANDS,
+    RTR_ALL_COMMANDS,
   );
   const help = await run(["rtr", "run", "--help"]);
   assert.equal(help.code, 0, JSON.stringify(help));
@@ -878,7 +883,8 @@ test("S11 command schema and platform help retain the closed command set", async
 
 for (const policy of [
   { enabled: "true" },
-  { enabled: true, commands: ["runscript"] },
+  { enabled: true, commands: ["format"] },
+  { enabled: true, commands: ["reg"] },
   { enabled: true, commands: "ps" },
   { enabled: true, extra: true },
 ])
@@ -1094,3 +1100,215 @@ for (const row of [
     assert.equal(value.result.output, row.expected);
     assert.equal(value.result.complete, row.complete);
   });
+
+function tierLifecycle(execute: string, status: string): void {
+  recordedResponse("RTR_InitSession", 201, {
+    resources: [{ session_id: "synthetic-session" }],
+  });
+  recordedResponse(execute, 201, {
+    resources: [{ cloud_request_id: "synthetic-request" }],
+  });
+  recordedResponse(status, 200, {
+    resources: [
+      { complete: true, stdout: "done\n", stderr: "", sequence_id: 1 },
+    ],
+  });
+  recordedResponse(status, 200, {
+    resources: [{ complete: true, stdout: "", stderr: "", sequence_id: 1 }],
+  });
+  recordedResponse("RTR_DeleteSession", 204, undefined);
+}
+const sessionPath = "/real-time-response/entities/sessions/v1";
+for (const row of [
+  {
+    command: "rm C:\\synthetic\\file.txt",
+    base: "rm",
+    tier: "responder",
+    execute: "RTR_ExecuteActiveResponderCommand",
+    status: "RTR_CheckActiveResponderCommandStatus",
+    path: "/real-time-response/entities/active-responder-command/v1",
+  },
+  {
+    command: "reg set HKLM\\Software\\Synthetic -Value x -ValueType REG_SZ",
+    base: "reg",
+    tier: "responder",
+    execute: "RTR_ExecuteActiveResponderCommand",
+    status: "RTR_CheckActiveResponderCommandStatus",
+    path: "/real-time-response/entities/active-responder-command/v1",
+  },
+  {
+    command: "runscript -Raw=```Get-Process | Select-Object -First 1```",
+    base: "runscript",
+    tier: "responder",
+    execute: "RTR_ExecuteActiveResponderCommand",
+    status: "RTR_CheckActiveResponderCommandStatus",
+    path: "/real-time-response/entities/active-responder-command/v1",
+  },
+  {
+    command: "put synthetic.txt",
+    base: "put",
+    tier: "admin",
+    execute: "RTR_ExecuteAdminCommand",
+    status: "RTR_CheckAdminCommandStatus",
+    path: "/real-time-response/entities/admin-command/v1",
+  },
+  {
+    command: "eventlog backup System C:\\synthetic\\system.evtx",
+    base: "eventlog",
+    tier: "read",
+    execute: "RTR_ExecuteCommand",
+    status: "RTR_CheckCommandStatus",
+    path: "/real-time-response/entities/command/v1",
+  },
+])
+  test(`S11 write command ${row.base} on the ${row.tier} endpoint previews as a write and routes there`, async () => {
+    reset();
+    const preview = await run(["rtr", "run", host, "--command", row.command]);
+    assert.equal(preview.code, 0, preview.stdout);
+    const shown = decode(preview.stdout) as {
+      preview: {
+        effect: string;
+        tier: string;
+        required_scope: string;
+        warning: string;
+      };
+    };
+    assert.equal(shown.preview.effect, "write");
+    assert.equal(shown.preview.tier, row.tier);
+    assert.match(shown.preview.warning, /changes the host/);
+    assert.equal(
+      shown.preview.required_scope,
+      row.tier === "admin"
+        ? "Real time response (admin):write"
+        : row.tier === "responder"
+          ? "Real time response:write"
+          : "Real time response:read",
+    );
+    assert.equal(wire.length, 0);
+    tierLifecycle(row.execute, row.status);
+    const env = await state();
+    const result = await run(args(row.command), env);
+    assert.equal(result.code, 0, result.stdout);
+    assert.equal(
+      (decode(result.stdout) as { result: { output: string } }).result.output,
+      "done\n",
+    );
+    const urls = wire.map(
+      (entry) => `${entry.method} ${entry.url.split("?")[0]}`,
+    );
+    assert.deepEqual(urls, [
+      "POST /oauth2/token",
+      `POST ${sessionPath}`,
+      `POST ${row.path}`,
+      `GET ${row.path}`,
+      `GET ${row.path}`,
+      `DELETE ${sessionPath}`,
+    ]);
+    assert.deepEqual(JSON.parse(wire[2]!.body), {
+      base_command: row.base,
+      command_string: row.command,
+      session_id: "synthetic-session",
+    });
+    assert.equal((await journal(env))[0]!.effect, "write");
+  });
+test("S11 Falcon's refusal of a responder command is passed on and the session is deleted", async () => {
+  reset();
+  recordedResponse("RTR_InitSession", 201, {
+    resources: [{ session_id: "synthetic-session" }],
+  });
+  recordedResponse("RTR_ExecuteActiveResponderCommand", 403, {
+    errors: [{ code: 403, message: "access denied, authorization failed" }],
+    meta: { trace_id: "synthetic-trace" },
+  });
+  recordedResponse("RTR_DeleteSession", 204, undefined);
+  const result = await run(args("kill 4242"), await state());
+  assert.equal(result.code, 1, result.stdout);
+  const value = decode(
+    result.stdout.slice(result.stdout.indexOf("error:")),
+  ) as {
+    code: string;
+    help: string[];
+    cleanup: string;
+    required_scopes: string[];
+  };
+  assert.equal(value.code, "SCOPE_DENIED", result.stdout);
+  assert.deepEqual(value.required_scopes, ["Real time response:write"]);
+  assert.match(value.help[0]!, /Real time response:write/);
+  assert.equal(value.cleanup, "deleted");
+  assert.equal(wire.at(-1)!.method, "DELETE");
+});
+test("S11 a profile rtr.commands restriction still narrows write commands before OAuth", async () => {
+  reset();
+  const narrow = join(directory, "rtr-narrow-profile.json");
+  await writeFile(
+    narrow,
+    JSON.stringify({
+      version: 1,
+      profiles: {
+        triage: {
+          clientId: "synthetic-s01-client",
+          clientSecret: { env: "ARTIUM_SECRET_0" },
+          rtr: { enabled: true, commands: ["ps"] },
+        },
+      },
+    }),
+    { mode: 0o600 },
+  );
+  const command = "rm synthetic.txt";
+  const result = await run(
+    [
+      "rtr",
+      "run",
+      host,
+      "--command",
+      command,
+      "--execute",
+      "--confirm",
+      `${host}:${command}`,
+      "--config",
+      narrow,
+      "--profile",
+      "triage",
+    ],
+    await state(),
+  );
+  assert.equal(result.code, 1, result.stdout);
+  assert.equal(
+    (decode(result.stdout) as { code: string }).code,
+    "READ_ONLY_VIOLATION",
+  );
+  assert.match(result.stdout, /rtr\.commands/);
+  assert.equal(wire.length, 0);
+});
+test("S11 every write command previews locally with a write label", async () => {
+  for (const name of [
+    ...RTR_HOST_FILE_COMMANDS,
+    ...RTR_RESPONDER_COMMANDS,
+    ...RTR_ADMIN_COMMANDS,
+  ]) {
+    reset();
+    const result = await run(["rtr", "run", host, "--command", name]);
+    assert.equal(result.code, 0, `${name}: ${result.stdout}`);
+    assert.equal(
+      (decode(result.stdout) as { preview: { effect: string } }).preview.effect,
+      "write",
+      name,
+    );
+    assert.equal(wire.length, 0);
+  }
+  for (const name of RTR_COMMANDS) {
+    reset();
+    const result = await run([
+      "rtr",
+      "run",
+      host,
+      "--command",
+      name === "eventlog" ? "eventlog view System" : name,
+    ]);
+    assert.equal(
+      (decode(result.stdout) as { preview: { effect: string } }).preview.effect,
+      "read",
+      name,
+    );
+  }
+});

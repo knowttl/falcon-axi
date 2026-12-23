@@ -27,6 +27,7 @@
     "native/prebuilds",
     "skills/falcon-axi",
     "artium-invocations.json",
+    "command-effects.json",
     "LICENSE"
   ],
   "engines": {

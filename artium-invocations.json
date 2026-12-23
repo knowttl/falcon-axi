@@ -4,7 +4,7 @@
   "hook": ".typescript-build/src/hook.js",
   "schema": {
     "path": ".typescript-build/src/axi-credential.schema.json",
-    "sha256": "09f9cdb3e033a2b4e076ee82b46e57f8e04574f19e8917935473b9dbd975ba42"
+    "sha256": "a2d8d28cdb1959073236cac2c9db3c2d8c3b5b8902f55209dc6bcbddd2f89b92"
   },
   "parser": {
     "path": ".typescript-build/src/parser.js",
@@ -12,7 +12,7 @@
   },
   "skill": {
     "path": "skills/falcon-axi/SKILL.md",
-    "sha256": "8b4b67042f60ae531893fdafb375910f68cf6463a061824084daca0f59100b80"
+    "sha256": "b50eb83e865f072be32bcecf4599f85b848d07d87546ee402502b3b47164961c"
   },
   "globalFlags": [
     "help",

@@ -56,6 +56,10 @@ const postMigrationOperationIds = [
   "post_policy_rules",
   "delete_policy_rules",
   "GetSensorAggregates",
+  "RTR_ExecuteActiveResponderCommand",
+  "RTR_CheckActiveResponderCommandStatus",
+  "RTR_ExecuteAdminCommand",
+  "RTR_CheckAdminCommandStatus",
 ];
 const expectedCommands = [
   ...new Set([

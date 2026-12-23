@@ -90,7 +90,7 @@ Run any command with `--help` for arguments, limits, and examples.
 | `container`, `image`, `serverless`, `cloud-asset`, `iom`, `cloud-risk` | Workloads, cloud inventory, and misconfigurations | Read | [Cloud](docs/commands.md#cloud-asset-list) |
 | `classification`, `data-policy`, `policy`, `exclusion`, `firewall`, `ioa`, `correlation-rule` | Security configuration and rule inventories | Read | [Policies](docs/commands.md#policy-list) |
 | `shield`, `file-change`, `case`, `sensor-usage`, `recon-rule`, `recon-notification`, `recon-record` | Posture, change history, cases, usage, and Recon | Read | [Posture](docs/commands.md#shield-list) |
-| `rtr` | Passive session history and guarded read-only commands | Read; execution opens a session | [RTR](docs/read-only.md#rtr-operator-guidance) |
+| `rtr` | Passive session history and guarded read, responder and admin commands | Read. Execution opens a session, and responder and admin commands, `eventlog backup` and `eventlog export` write | [RTR](docs/read-only.md#rtr-operator-guidance) |
 | `raw` | Send a GET or a write to a validated Falcon API path | Caller selects a read-only GET; `raw write` changes tenant state without the write gate | [Raw API](docs/read-only.md#raw-api) |
 | `auth`, `profile`, `config`, `scopes`, `setup` | Credential diagnostics, permissions, and agent setup | Read; `setup hooks` writes local agent settings | [Setup](docs/commands.md#setup) |
 
@@ -99,7 +99,7 @@ Run any command with `--help` for arguments, limits, and examples.
 The [design stance](docs/design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions) is the rule for reads and writes.
 What ships today is below.
 Registered commands can create NG-SIEM jobs, run bounded MalQuery searches, and open guarded RTR sessions; raw requests depend on the selected route.
-RTR previews locally; execution requires profile opt-in, a fixed command allowlist, `--execute`, and exact `--confirm`.
+RTR previews locally; execution requires profile opt-in, a listed command, `--execute`, and exact `--confirm`.
 `raw get` sends a GET to any validated Falcon API path; choose a route documented by CrowdStrike as a read.
 See the [raw API guidance](docs/read-only.md#raw-api) for write methods, input limits, and recovery.
 Set `FALCON_AXI_READ_ONLY=1` to block the operations listed in [shipped enforcement](docs/read-only.md).
