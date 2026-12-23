@@ -94,6 +94,7 @@ test("netns HTTP proxy uses CONNECT and carries the read only inside verified TL
     assertRead(
       await run([], {
         FALCON_AXI_PROXY_URL: `http://127.0.0.1:${address.port}`,
+        S01_TUNNEL_REPLY_FIRST: "1",
       }),
     );
     assert.equal(connects, 3);

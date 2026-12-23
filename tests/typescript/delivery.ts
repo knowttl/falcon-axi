@@ -57,6 +57,11 @@ https.request = ((
       callback(response);
     },
   );
+  if (process.env.S01_TUNNEL_REPLY_FIRST === "1") {
+    // Hold the event loop so the proxy answers before the request takes its socket.
+    const until = performance.now() + 50;
+    while (performance.now() < until);
+  }
   return result;
 }) as typeof https.request;
 syncBuiltinESMExports();
