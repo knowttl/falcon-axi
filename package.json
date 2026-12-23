@@ -58,7 +58,6 @@
     "@toon-format/toon": "4.1.1",
     "ajv": "8.20.0",
     "axi-sdk-js": "0.1.13",
-    "graphql": "16.13.1",
-    "toml-eslint-parser": "1.0.3"
+    "graphql": "16.13.1"
   }
 }

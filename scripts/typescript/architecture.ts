@@ -116,7 +116,6 @@ export function violations(source: string, name: string): string[] {
           !(
             allowed.has(specifier.text) ||
             (name === "cli.ts" && specifier.text === "./setup.js") ||
-            (name === "setup.ts" && specifier.text === "toml-eslint-parser") ||
             (name === "setup.ts" && specifier.text === "node:util") ||
             (name === "cli.ts" && specifier.text === "./rtr.js") ||
             (name === "cli.ts" && specifier.text === "./raw.js") ||

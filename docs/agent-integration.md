@@ -25,11 +25,13 @@ See the [executable-path and repair contract](design/v1.md#122-session-hook-and-
 | Agent | Managed configuration |
 | --- | --- |
 | Claude Code | `~/.claude/settings.json`, `SessionStart` hook |
-| Codex | `~/.codex/hooks.json`, `SessionStart` hook; `[features].hooks = true` in `~/.codex/config.toml` |
+| Codex | `~/.codex/hooks.json`, `SessionStart` hook |
 | OpenCode | `~/.config/opencode/plugins/axi-falcon-axi.js` |
 
 These are user-level paths under `HOME`, falling back to the OS home directory.
 The installer does not use the host-specific skill-discovery directory overrides for its targets.
+Setup never creates or edits `~/.codex/config.toml`.
+Codex 0.124 and later run hooks by default, so set `[features] hooks = true` there yourself only if you turned hooks off.
 Hooks grant no API permissions; Falcon access still requires separately configured credentials and scopes.
 
 ## Install on-demand guidance
@@ -49,6 +51,5 @@ Follow its generated invocation examples to run without a global CLI install.
 
 Remove only hook entries whose command contains `falcon-axi-session` from `~/.claude/settings.json` and `~/.codex/hooks.json`.
 Delete the managed `~/.config/opencode/plugins/axi-falcon-axi.js` file.
-Setup also enables `[features].hooks` in `~/.codex/config.toml`; leave it enabled if other integrations use hooks.
 Preserve unrelated settings and hooks.
 Removing session integrations leaves any separately installed skill in place.
