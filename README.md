@@ -85,13 +85,13 @@ Run any command with `--help` for arguments, limits, and examples.
 | `account`, `asset`, `application`, `login`, `iot`, `host-group` | Discover inventory and group membership | Read | [Inventory](docs/commands.md#account-list) |
 | `vuln`, `cve` | Spotlight findings and CVE intelligence | Read | [Vulnerabilities](docs/commands.md#vuln-list) |
 | `actor`, `report`, `malware`, `indicator`, `ioc`, `sandbox`, `quarantine` | Threat intelligence, observed indicators, and file metadata | Read | [Intelligence](docs/commands.md#actor-list) |
-| `identity` | Directory risk, activity, assessment, sensors, rules, and caller-written GraphQL queries or mutations | Read; `activity` starts a search, `graphql` can send an ungated mutation, and `rule create`, `rule delete`, and `traffic-exclusion remove` use the write gate | [Identity](docs/commands.md#identity-list) |
+| `identity` | Directory risk, activity, assessment, sensors, rules, and caller-written GraphQL queries or mutations | Read; `activity` starts a search, `graphql` can send a mutation without preview, and `rule create`, `rule delete`, and `traffic-exclusion remove` use the write gate | [Identity](docs/commands.md#identity-list) |
 | `search`, `malquery` | NG-SIEM jobs and bounded malware-pattern searches | Read and search lifecycle | [Search](docs/commands.md#search-start), [MalQuery](docs/commands.md#malquery-search) |
 | `container`, `image`, `serverless`, `cloud-asset`, `iom`, `cloud-risk` | Workloads, cloud inventory, and misconfigurations | Read | [Cloud](docs/commands.md#cloud-asset-list) |
 | `classification`, `data-policy`, `policy`, `exclusion`, `firewall`, `ioa`, `correlation-rule` | Security configuration and rule inventories | Read | [Policies](docs/commands.md#policy-list) |
 | `shield`, `file-change`, `case`, `sensor-usage`, `recon-rule`, `recon-notification`, `recon-record` | Posture, change history, cases, usage, and Recon | Read | [Posture](docs/commands.md#shield-list) |
 | `rtr` | Passive session history and guarded read, responder and admin commands | Read. Execution opens a session, and responder and admin commands, `eventlog backup` and `eventlog export` write | [RTR](docs/read-only.md#rtr-operator-guidance) |
-| `raw` | Send a GET or a write to a validated Falcon API path | Caller selects a read-only GET; `raw write` changes tenant state without the write gate | [Raw API](docs/read-only.md#raw-api) |
+| `raw` | Send a GET or a write to a validated Falcon API path | Caller selects a read-only GET; `raw write` changes tenant state without preview or confirmation | [Raw API](docs/read-only.md#raw-api) |
 | `auth`, `profile`, `config`, `scopes`, `setup` | Credential diagnostics, permissions, and agent setup | Read; `setup hooks` writes local agent settings | [Setup](docs/commands.md#setup) |
 
 ## Safety
@@ -99,7 +99,7 @@ Run any command with `--help` for arguments, limits, and examples.
 The [design stance](docs/design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions) is the rule for reads and writes.
 What ships today is below.
 Registered commands can create NG-SIEM jobs, run bounded MalQuery searches, and open guarded RTR sessions; raw requests depend on the selected route.
-RTR previews locally; execution requires profile opt-in, a listed command, `--execute`, and exact `--confirm`.
+RTR previews locally, and execution requires a command the profile allows, `--execute`, and exact `--confirm`.
 `raw get` sends a GET to any validated Falcon API path; choose a route documented by CrowdStrike as a read.
 See the [raw API guidance](docs/read-only.md#raw-api) for write methods, input limits, and recovery.
 Set `FALCON_AXI_READ_ONLY=1` to block the operations listed in [shipped enforcement](docs/read-only.md).
@@ -133,6 +133,8 @@ Run `falcon-axi config path` to inspect config and journal paths.
 | `FALCON_AXI_CLIENT_SECRET` | Environment profile secret / default SecretRef | Unset |
 | `FALCON_AXI_PROXY_URL` | HTTPS proxy URL | Direct connection |
 | `FALCON_AXI_READ_ONLY` | Block search lifecycle, MalQuery search, RTR execution, gated writes, raw writes, and `identity graphql` mutations | `false`; enable with `1` / `true` |
+| `FALCON_AXI_SHOW_SECRETS` | Show vendor secret values to the environment profile | `false`, or `1` / `true` to enable |
+| `FALCON_AXI_HOSTED` | Set by a hosting service to keep the earlier opt-in rules for writes, RTR and secrets | `false`, or `1` / `true` to enable |
 | `FALCON_AXI_WRITE_LOG` | Mandatory RTR and gated write execution journal | State directory `writes.log` |
 | `FALCON_AXI_CREDENTIAL_REVISION` | Host-supplied `<credential-id>:<revision>` bound into gated write confirmations | Unset |
 | `XDG_CONFIG_HOME`, `XDG_STATE_HOME` | Absolute POSIX config / state roots | `~/.config`, `~/.local/state` |

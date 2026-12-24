@@ -12,6 +12,7 @@ The document is parsed and refused unless it contains exactly one operation and 
 A document with more than one operation is refused and is not sent.
 A subscription or a document that does not parse is not sent.
 A mutation changes tenant state: it is sent once, never replayed or paged, and FALCON_AXI_READ_ONLY=1 refuses it.
+Outside a hosted run, a profile with writes.allowWrites false, or with a writes.operations list that does not name identity-graphql, also refuses a mutation before it is sent.
 Variables are a separate JSON object and are never inserted into the document.
 Mutation variables must retain their numeric values when sent and must have unique member names in every object.
 --limit, --cursor, and --all apply only to queries and require exactly one top-level connection whose first and after arguments are variables and whose pageInfo selects hasNextPage and endCursor.

@@ -60,16 +60,38 @@ falcon-axi auth status --profile triage
 `auth status` resolves credentials and authenticates against Falcon without printing credential values.
 Tokens are held in memory for an invocation; no persistent token cache is written.
 
-Gated write commands are off unless a file profile opts in; environment profiles cannot enable them:
+The API client's permissions decide reads and writes.
+A profile without a `writes` setting, and every environment profile, can preview and send every write the client is allowed to make.
+The optional `writes` setting restricts that:
 
 ```json
 {"writes": {"allowWrites": true, "operations": ["identity-rule-create"]}}
 ```
 
-Both `allowWrites: true` and the command's operation name in `operations` are required, including to preview.
+`allowWrites: false` refuses every write, including previews of dedicated writes.
+An `operations` list, including an empty one, allows only the operation names it holds.
+`allowWrites: true` without a list allows every write.
 `identity rule create`, `identity rule delete`, and `identity traffic-exclusion remove` use `"identity-rule-create"`, `"identity-rule-delete"`, and `"identity-traffic-exclusion-remove"`.
-For `raw write` and `identity graphql` mutations, see the [passthrough policy](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions).
-A `"raw-write"` entry left in `operations` is accepted and has no effect.
+`raw write` uses `"raw-write"` and `identity graphql` mutations use `"identity-graphql"`.
+`FALCON_AXI_READ_ONLY=1` always wins and refuses every write.
+Previews, `--execute` with the exact `--confirm`, and the journal stay required for dedicated writes and RTR execution.
+
+RTR execution follows the same rule through the optional `rtr` setting.
+Without it every listed command is allowed, `"enabled": false` refuses execution, a `commands` list narrows it, and `"enabled": true` without `commands` allows only the read commands.
+
+### Hosted runs
+
+A host that sets `FALCON_AXI_HOSTED=1` keeps the earlier opt-in rules.
+Dedicated writes then need a file profile with `allowWrites: true` and the operation name in `operations`, RTR execution needs a file profile with `"rtr": {"enabled": true}`, environment profiles cannot write, and vendor secrets stay hidden unless the profile sets `showSecrets: true`.
+
+### Vendor secrets
+
+Values that Falcon returns under a secret field, such as `password`, `secret`, `api_key` or `private_key`, are replaced by `[redacted]`.
+When a response held such a value, the output says once how to show it.
+Set `"showSecrets": true` on a file profile, or `FALCON_AXI_SHOW_SECRETS=true` for the environment profile, to show them.
+There is no CLI flag for it.
+The tool's own client secret, access token, client ID and member CID are never shown, and write previews and errors keep hiding secrets.
+RTR command output is free text, so only `key=value` style secrets in it can be recognized.
 
 ## Selection and overrides
 

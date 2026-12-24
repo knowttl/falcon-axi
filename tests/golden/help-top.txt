@@ -9,7 +9,7 @@ Global flags:
 
 Regions: us-1, us-2, eu-1, us-gov-1
 
-RTR execution requires profile opt-in, --execute, and exact host:command --confirm (N3). It
+RTR execution requires --execute and exact host:command --confirm (N3), unless rtr.enabled is false. It
 requires Alerts:read, Hosts:read, Vulnerabilities:read, Vulnerabilities (Falcon Intelligence):read,
 NGSIEM:read, Identity Protection Entities:read, Identity Protection Timeline:read, and
 Identity Protection Assessment:read, plus four

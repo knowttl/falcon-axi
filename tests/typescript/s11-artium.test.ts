@@ -9,7 +9,10 @@ import {
   dynamicResponse,
   tokenResponse,
   nextHostedTerminal,
+  markHostedRuns,
 } from "./harness.js";
+
+markHostedRuns();
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { request as requestHttp } from "node:http";

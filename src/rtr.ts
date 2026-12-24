@@ -6,11 +6,18 @@ import { authenticate, responseFailure } from "./auth.js";
 import { directory, writeLogPath } from "./credentials.js";
 import type { Credential } from "./credentials.js";
 import { origin } from "./origin.js";
-import { redact, render } from "./render.js";
+import {
+  keepMarkers,
+  redact,
+  render,
+  revealingNow,
+  secretsHidden,
+} from "./render.js";
 import { openRetainedFile } from "./rtr-filesystem.js";
 import {
   catListing,
   commandTokens,
+  hosted,
   parseRtr,
   readOnly,
   rtrPolicy,
@@ -19,7 +26,7 @@ import {
 import type { RtrCommand } from "./rtr-policy.js";
 import type { Invocation } from "./parser.js";
 import { operation } from "./transport/operations.js";
-import { requestRtr } from "./transport/https.js";
+import { handoffCount, requestRtr } from "./transport/https.js";
 
 interface Claim {
   readonly origin: string;
@@ -168,12 +175,24 @@ export async function rtrRun(
   const { host, command, executing } = validateRtrInvocation(invocation);
   origin(base, false);
   const policy = credential.rtr ?? rtrPolicy(undefined);
-  const parsed = parseRtr(command, policy.commands);
-  if (executing && (credential.channel !== "file" || !policy.enabled))
+  const parsed = parseRtr(command, policy.commands, policy.readsOnly);
+  if (
+    executing &&
+    hosted() &&
+    (credential.channel !== "file" || !policy.enabled)
+  )
     throw new CliError(
       "READ_ONLY_VIOLATION",
       "RTR execution requires explicit profile opt-in",
       ['Set "rtr": {"enabled": true} on the selected file profile'],
+    );
+  if (executing && !policy.enabled)
+    throw new CliError(
+      "READ_ONLY_VIOLATION",
+      "the selected profile turns RTR execution off",
+      [
+        "rtr.enabled is false on the selected profile. Remove it or set it to true",
+      ],
     );
   if (executing && (process.platform !== "linux" || process.arch !== "x64"))
     throw new CliError(
@@ -209,7 +228,9 @@ export async function rtrRun(
       executing
         ? []
         : [
-            "Execution requires profile rtr.enabled=true and both --execute and --confirm '<device_id>:<complete command>'; FALCON_AXI_READ_ONLY always wins",
+            hosted()
+              ? "Execution requires profile rtr.enabled=true and both --execute and --confirm '<device_id>:<complete command>'; FALCON_AXI_READ_ONLY always wins"
+              : "Execution requires both --execute and --confirm '<device_id>:<complete command>', and is refused when rtr.enabled is false. FALCON_AXI_READ_ONLY always wins",
           ],
     ),
   );
@@ -276,6 +297,8 @@ async function executeLocked(
   let requestId: string | undefined;
   let initialized = false;
   let executed = false;
+  let executeHandoff = Infinity;
+  let outputHid = false;
   let sizeChecked = false;
   let deleted = false;
   let requests = 0;
@@ -312,7 +335,10 @@ async function executeLocked(
         session_id: session,
       };
       if (derived) sizeChecked = true;
-      else executed = true;
+      else {
+        executed = true;
+        executeHandoff = handoffCount();
+      }
     } else if (id === "RTR_CheckCommandStatus") {
       if (
         !requestId ||
@@ -478,10 +504,20 @@ async function executeLocked(
       rawOutput += chunk.stdout + chunk.stderr;
       stdoutBytes += Buffer.byteLength(chunk.stdout);
       hasStderr ||= Boolean(chunk.stderr);
-      const safe = Buffer.from(String(redact(rawOutput)));
-      output = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-        safe.subarray(0, 65536),
-        { stream: true },
+      const redacted = String(
+        revealingNow(credential, () => {
+          const text = redact(rawOutput);
+          outputHid = secretsHidden();
+          return text;
+        }),
+      );
+      const safe = Buffer.from(redacted);
+      output = keepMarkers(
+        redacted,
+        new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+          safe.subarray(0, 65536),
+          { stream: true },
+        ),
       );
       if (Buffer.byteLength(rawOutput) > 65536 || safe.length >= 65536) {
         truncated = true;
@@ -503,7 +539,16 @@ async function executeLocked(
               ? "RTR execution interrupted or exceeded its time budget"
               : "RTR execution failed",
           );
-    record.command_outcome = executed ? "unknown" : "not_started";
+    // The command may have run only once its request reached the network.
+    const handedOff = executed && handoffCount() > executeHandoff;
+    record.command_outcome = handedOff ? "unknown" : "not_started";
+    if (executed && !handedOff)
+      failure = new CliError(
+        failure.code,
+        `${failure.message}. ${parsed.effect === "write" ? "The write" : "The command"} was not sent`,
+        failure.help,
+        failure.details,
+      );
   } finally {
     if (parsed.base === "cat") {
       if (size !== undefined)
@@ -580,5 +625,7 @@ async function executeLocked(
       );
     throw failure;
   }
-  process.stdout.write(render({ result }));
+  process.stdout.write(
+    revealingNow(credential, () => render({ result }, [], false, outputHid)),
+  );
 }

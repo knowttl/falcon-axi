@@ -18,7 +18,7 @@ const LOCAL: Readonly<Record<string, string>> = Object.freeze({
 });
 const DYNAMIC: Readonly<Record<string, string>> = Object.freeze({
   "identity graphql":
-    "resolved per call: a query document is a read and a mutation document is a write",
+    "resolved per call: a query document is a read, and a mutation or any document that cannot be classified is a write",
   "rtr run":
     "resolved per command: read commands open and delete a session on the host, and responder, admin and eventlog backup or export commands are writes. The preview shows effect",
 });
@@ -30,7 +30,8 @@ const FIXED_READ_DOCUMENTS = Object.freeze([
 ]);
 const NOTES: Readonly<Record<string, string>> = Object.freeze({
   "raw get": "sends one GET to a validated route. Falcon decides access",
-  "raw write": "sends one caller-chosen write without the write gate",
+  "raw write":
+    "sends one caller-chosen write, refused when the profile turns writes off",
   "auth status": "mints a token to check the credential",
   "host usb": "starts and stops an NG-SIEM search job",
   "identity activity": "starts and stops an NG-SIEM search job",
@@ -40,6 +41,16 @@ const NOTES: Readonly<Record<string, string>> = Object.freeze({
   "identity traffic-exclusion remove":
     "sends one fixed Identity Protection GraphQL mutation",
 });
+
+// raw get sends only GET, and raw write sends one of the other methods.
+export const RAW_METHODS: Readonly<Record<string, CommandEffect>> =
+  Object.freeze({
+    GET: "read",
+    POST: "write",
+    PUT: "write",
+    PATCH: "write",
+    DELETE: "write",
+  });
 
 export function commandEffect(command: Command): CommandEffectRow {
   const local = LOCAL[command.name];
@@ -80,5 +91,7 @@ export function commandEffectsDocument(): Record<string, unknown> {
       dynamic: "read or write depending on the call. The note says how",
     },
     commands: commands.map(commandEffect),
+    rawMethods: RAW_METHODS,
+    unknown: "write",
   };
 }

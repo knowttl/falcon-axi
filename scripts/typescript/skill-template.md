@@ -2,7 +2,7 @@
 name: falcon-axi
 description: >-
   Inspect CrowdStrike Falcon detections, hosts, accounts, vulnerabilities, identity, and search results.
-  Reads and writes are in scope; dedicated writes use the write gate, raw writes and GraphQL mutations are ungated, and a new write command needs its own review.
+  Reads and writes are in scope, and the API client's permissions decide. Dedicated writes use the write gate, raw writes and GraphQL mutations need no preview, and a new write command needs its own review.
 ---
 
 # falcon-axi
@@ -14,9 +14,10 @@ Run `uvx falcon-axi ...` without a global install.
 ## Write gate
 
 The design stance is that reads and writes are both in scope, and every dedicated write command uses the write gate.
-The gate requires a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and a journal; `FALCON_AXI_READ_ONLY=1` wins.
+The gate requires a profile that does not turn the write off, a dry-run preview, `--execute` with `--confirm`, and a journal, and `FALCON_AXI_READ_ONLY=1` wins.
+A profile turns writes off with `writes.allowWrites: false`, or limits them with a `writes.operations` list of operation names.
 The gated confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
-`raw write` and `identity graphql` mutations are passthrough writes: they are sent at once with no opt-in, preview, confirmation, or journal, and `FALCON_AXI_READ_ONLY=1` refuses them.
+`raw write` and `identity graphql` mutations are passthrough writes: they are sent at once with no preview, confirmation, or journal, and the profile's write setting or `FALCON_AXI_READ_ONLY=1` refuses them.
 The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
 `raw get` sends only GET requests to validated routes. It is not guaranteed free of side effects.
 A new write command needs its operation evidenced and its own review.
@@ -26,6 +27,7 @@ Tenant-side effects include NG-SIEM jobs, guarded RTR execution, and bounded Mal
 `raw write` (N5) and caller-written `identity graphql` mutations can change tenant state through the passthrough policy.
 Identity GraphQL uses a write-labelled scope for fixed read-only query documents and for `identity graphql`, which sends only a document the parser accepts as exactly one query or mutation operation.
 Raw output redacts secret values and keeps every field.
+Vendor secret values show only when the profile sets `showSecrets: true` or `FALCON_AXI_SHOW_SECRETS=true`, and the output says when it hid one. Never set it without the operator's request.
 `identity graphql` sends a caller-written query or mutation on that same endpoint.
 A mutation is sent once and never replayed or paged.
 A subscription, a document with more than one operation, or one that does not parse is not sent.
@@ -76,11 +78,11 @@ Stop search jobs when no longer needed.
 ## RTR execution
 
 Use `uvx falcon-axi rtr run <device_id> --command '<complete command>'` for a local preview.
-Execution requires a configured profile with rtr.enabled=true and both --execute and
---confirm '<device_id>:<complete command>' matching the host and command exactly.
+Execution requires both --execute and --confirm '<device_id>:<complete command>' matching the host and command exactly.
+It is refused when the profile sets rtr.enabled false.
 FALCON_AXI_READ_ONLY=1 forbids execution even with opt-in and confirmation; previews and history remain available.
 Read commands, responder commands (Real time response:write) and admin commands (Real time response (admin):write) are accepted. The preview labels each `effect: read` or `effect: write`.
-With no `rtr.commands` list in the profile, every listed read, responder and admin command is allowed. A list narrows it.
+With no `rtr` setting in the profile, every listed read, responder and admin command is allowed. `rtr.enabled: true` without `rtr.commands` allows only the read commands. A list narrows it.
 Falcon decides from the API client's scopes and RTR role, and its refusal is passed on as SCOPE_DENIED. Do not work around it.
 Treat every `effect: write` command as a change to the host and get the operator's approval before executing it.
 Read commands refuse shell syntax. `eventlog backup` and `eventlog export` are writes.

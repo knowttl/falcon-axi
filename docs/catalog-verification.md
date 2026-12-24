@@ -10,7 +10,7 @@ These expectations are tested offline in `tests/typescript/s11.test.ts` with syn
 | LV-RTR-P2: `eventlog clear` | `READ_ONLY_VIOLATION`, exit 1. |
 | LV-RTR-P2: `rm x`, `kill 1`, `put x`, `runscript x`, `reg set x` | Accepted since the N3 amendment. The local preview labels each `effect: write`. |
 | LV-RTR-P2: `ps \| grep x` | `VALIDATION_ERROR`, exit 2. |
-| LV-RTR-P6: exact execution confirmation without profile opt-in | `READ_ONLY_VIOLATION`, exit 1, with help naming `"rtr": {"enabled": true}` on the selected profile. |
+| LV-RTR-P6: exact execution confirmation without profile opt-in in a hosted run (`FALCON_AXI_HOSTED=1`) | `READ_ONLY_VIOLATION`, exit 1, with help naming `"rtr": {"enabled": true}` on the selected profile. |
 | Preview with a resolved profile | Local policy/origin preview, exit 0, without authentication. |
 | Preview without a profile | `PROFILE_REQUIRED`, exit 1. |
 
@@ -80,7 +80,7 @@ The existing fixture provenance and global source-suite socket refusal remain in
 | Hook consumers and failures | Installed native hook commands return one local status line; Node executes the installed OpenCode plugin's context callback and preserves existing context; a missing hook fails open with a repair hint. Malformed JSON/TOML and an unmanaged plugin fail before writes. |
 | Skill installation | The advertised `skills add ... --skill falcon-axi` installer is exercised against the local repository with all three agent targets, isolated home, copying, telemetry disabled, and Node socket/fetch guards; installed Markdown matches the generated skill and references byte for byte. |
 | Search repeat behavior | Controlled `search stop` sends one DELETE; a repeat receiving upstream 404 returns structured `NOT_FOUND`, with no job creation or implicit replay. |
-| RTR safety | Installed preview makes zero requests; missing exact confirmation and missing profile opt-in refuse before authentication; the full offline suite exercises exact authorization, READ_ONLY precedence, allowlists, mandatory cleanup, interruption, caps, and no replay. |
+| RTR safety | Installed preview makes zero requests; missing exact confirmation, `rtr.enabled: false`, and missing profile opt-in in a hosted run refuse before authentication; the full offline suite exercises exact authorization, READ_ONLY precedence, allowlists, mandatory cleanup, interruption, caps, and no replay. |
 | Other controlled lifecycle coverage | Existing `test_search.py`, `test_malquery_search.py`, `test_registry.py`, and `test_rtr_execute.py` exercise synthetic start/status/stop, read-only refusals, bounded literal searches, sealed exceptions, and replay restrictions; no live operation is run. |
 | Broader list semantics | Existing golden scenarios and `test_pagination_empty.py`, `test_pagination_advance.py`, `test_walk.py`, and `test_response_diagnostics.py` cover other list families, unknown totals, empty terminal pages, partial walks, bounded recovery, and incomplete/error responses. |
 

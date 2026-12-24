@@ -2,7 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { observeRate, authenticate } from "./auth.js";
 import type { Session } from "./auth.js";
-import { CliError, object, parseRawResponse } from "./core.js";
+import {
+  CliError,
+  object,
+  parseRawResponse,
+  refusals,
+  refusedWrite,
+} from "./core.js";
 import { credentialBinding, writeLogPath } from "./credentials.js";
 import type { Credential } from "./credentials.js";
 import {
@@ -12,14 +18,17 @@ import {
   Raw,
   redact,
   redactedKeys,
+  errorText,
   redactRawEnvelope,
   render,
+  returnsSecretValues,
+  revealingNow,
 } from "./render.js";
 import { origin } from "./origin.js";
 import { openRetainedFile } from "./rtr-filesystem.js";
-import { readOnly } from "./rtr-policy.js";
+import { readOnly, gateWrite, hosted, writeRefusal } from "./rtr-policy.js";
 import type { Invocation } from "./parser.js";
-import { requestRaw } from "./transport/https.js";
+import { handoffCount, requestRaw } from "./transport/https.js";
 import type { Response } from "./transport/https.js";
 import { routeProblem } from "./transport/raw-authority.js";
 
@@ -195,6 +204,7 @@ function failure(
   response: Response,
   reconcileHelp?: readonly string[],
   reconcileOnInternalError = false,
+  write = false,
 ): CliError {
   const { status } = response;
   const body = responseBody(response);
@@ -251,6 +261,17 @@ function failure(
                     "Check the path, query and body against CrowdStrike's API reference",
                   ],
                 ];
+  // A hosted run keeps the text of release 1.4.0.
+  if (write && (status === 401 || status === 403) && !hosted())
+    return (
+      refusedWrite(code, status, response.body, help, details, errorText) ??
+      new CliError(
+        code,
+        `the write was refused with HTTP ${status}`,
+        [...(reconcileHelp ?? []), ...help],
+        details,
+      )
+    );
   return new CliError(code, message, help, details);
 }
 
@@ -275,10 +296,10 @@ export async function runGatedWrite(input: {
   base: string;
   allowUnknown: boolean;
   signal: AbortSignal;
-  refusal: readonly [string, string];
   pendingHelp: readonly string[];
   reconcileSuggestion?: string;
   label?: string;
+  refusal?: readonly [string, string];
   send: (session: { base: string; token: string }) => Promise<Response>;
   before?: (session: Session) => Promise<unknown>;
   after?: (
@@ -299,14 +320,12 @@ export async function runGatedWrite(input: {
     allowUnknown,
     signal,
   } = input;
-  if (
-    credential.channel !== "file" ||
-    !credential.writes?.allowWrites ||
-    !credential.writes.operations.includes(operationName)
-  )
+  // A hosted run refuses with the text of release 1.4.0.
+  if (input.refusal && hosted() && writeRefusal(credential, operationName))
     throw new CliError("READ_ONLY_VIOLATION", input.refusal[0], [
-      input.refusal[1],
+      input.refusal[1]!,
     ]);
+  gateWrite(credential, operationName, kind);
   const revision = credentialBinding();
   const credentialSegment =
     revision === undefined
@@ -437,8 +456,12 @@ export async function runGatedWrite(input: {
           ["Repeat the preview with the correct --region"],
         );
       if (input.before) snapshot = await input.before(session);
-      sent = true;
-      response = await input.send(session);
+      const before = handoffCount();
+      try {
+        response = await input.send(session);
+      } finally {
+        sent = handoffCount() > before;
+      }
       observeRate(session, response);
     } catch (error) {
       append(
@@ -458,7 +481,14 @@ export async function runGatedWrite(input: {
               `the ${kind} outcome is unknown`,
               reconcileHelp,
             );
-      throw error;
+      throw error instanceof CliError
+        ? new CliError(
+            error.code,
+            `${error.message}. The write was not sent`,
+            error.help,
+            error.details,
+          )
+        : error;
     }
     append(
       { phase: "outcome", outcome: "responded", status: response.status },
@@ -476,12 +506,19 @@ export async function runGatedWrite(input: {
         response,
         reconcileHelp,
         input.reconcileSuggestion !== undefined,
+        true,
       );
     const extra = input.after
       ? await input.after(session, response, snapshot)
       : { fields: {}, help: [] };
     process.stdout.write(
-      render({ run, ...present(response), ...extra.fields }, extra.help, true),
+      revealingNow(credential, () =>
+        render(
+          { run, ...present(response), ...extra.fields },
+          extra.help,
+          true,
+        ),
+      ),
     );
   } finally {
     journal.close();
@@ -503,8 +540,10 @@ export async function rawRun(
         "Raw writes read no target state and detect no no-ops",
       ]
     : undefined;
+  if (writing) gateWrite(credential, "raw-write", "raw write", true);
   const session = await authenticate(credential, base, allowUnknown, signal);
   let response: Response;
+  const before = handoffCount();
   try {
     response = await requestRaw(
       method,
@@ -522,6 +561,15 @@ export async function rawRun(
       (error instanceof CliError && error.code === "READ_ONLY_VIOLATION")
     )
       throw error;
+    if (handoffCount() === before)
+      throw error instanceof CliError
+        ? new CliError(
+            error.code,
+            `${error.message}. The write was not sent`,
+            error.help,
+            error.details,
+          )
+        : new CliError("UNKNOWN", "the raw write was not sent");
     throw error instanceof CliError
       ? new CliError(
           error.code,
@@ -547,8 +595,13 @@ export async function rawRun(
       { status: response.status },
     );
   if (response.status < 200 || response.status >= 300) {
-    const error = failure(response, reconcileHelp ? [] : undefined);
-    if (!reconcileHelp) throw error;
+    const error = failure(
+      response,
+      reconcileHelp ? [] : undefined,
+      false,
+      writing,
+    );
+    if (!reconcileHelp || refusals.has(error)) throw error;
     throw new CliError(
       error.code,
       error.message,
@@ -556,5 +609,11 @@ export async function rawRun(
       error.details,
     );
   }
-  process.stdout.write(render(present(response), [], true));
+  process.stdout.write(
+    revealingNow(
+      credential,
+      () => render(present(response), [], true),
+      returnsSecretValues(path),
+    ),
+  );
 }

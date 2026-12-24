@@ -1,9 +1,10 @@
 # Shipped enforcement
 
 The [design stance](design/v1.md#0-invariant-r-v1-is-read-only-with-five-captain-granted-exceptions) says reads and writes are both in scope, and every dedicated write command uses the write gate.
-The gate requires a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and a journal; the read-only switch wins.
+The gate requires a profile that does not turn the write off, a dry-run preview, `--execute` with `--confirm`, and a journal, and the read-only switch wins.
 The gated confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
-The passthrough commands `raw write` and `identity graphql` send writes and mutations without the write gate; `FALCON_AXI_READ_ONLY` is the switch that refuses them.
+The passthrough commands `raw write` and `identity graphql` send writes and mutations without preview or confirmation.
+`writes.allowWrites: false`, a `writes.operations` list without `"raw-write"` or `"identity-graphql"`, and `FALCON_AXI_READ_ONLY` refuse them.
 The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
 This page records the enforcement that ships today.
 It does not change the write gate of a dedicated write command.
@@ -27,8 +28,9 @@ These allowlists restrict which operation IDs the exceptions can use.
 See [search lifecycle](design/v1.md#43-ng-siem-search-was-excluded-on-the-credential-scope-test-and-captain-exception-n1-reversed-it) and [Identity Protection](design/v1.md#44-the-identity-protection-directory-was-excluded-on-the-credential-scope-test-and-captain-exception-n2-reversed-it) for exception history and contracts.
 
 `FALCON_AXI_READ_ONLY=1` blocks `search start`, `search stop`, `identity activity`, `host usb`, `malquery search`, RTR execution, every `raw write`, every `identity graphql` mutation, `identity rule create --execute`, `identity rule delete --execute`, and `identity traffic-exclusion remove --execute` before authentication.
-Unset, `0`, or `false`, it leaves passthrough writes open; it refuses them only when an operator sets it to `1` or `true`.
+Unset, `0`, or `false`, it leaves the decision to the profile's write setting and the API client's scopes.
 Search status, `raw get`, `identity graphql` queries, local RTR previews, identity rule create and delete previews, traffic inspection exclusion removal previews, and passive RTR history remain available.
+`writes.allowWrites: false` and a `writes.operations` list do not refuse `search start`, `search stop`, `identity activity`, `host usb` or `malquery search`, because a person who refuses writes must still be able to search, so only `FALCON_AXI_READ_ONLY` refuses them.
 See the [switch contract](design/v1.md#52-accepted-input-channels-in-precedence-order) for accepted values.
 It does not change the Identity Protection query contract in §4.4.
 See the [command surface exclusions](design/v1.md#15-command-surface-classes-without-a-dedicated-command) for operations without a dedicated command.
@@ -42,7 +44,10 @@ RTR operation admission and execution guards are owned by [N3's design contract]
 Use `falcon-axi rtr run <device_id> --command '<complete command>' --profile triage` for a local preview.
 See [N3's preview and refusal contract](design/v1.md#45-rtr-was-excluded-on-semantic-execution-grounds-and-captain-exception-n3-narrowly-reverses-it) for required local profile and credential resolution and refusal codes.
 Before executing, check [API client permissions](commands.md#api-client-permissions) and Falcon product entitlement.
-The selected profile must explicitly set `"rtr": {"enabled": true}` before execution; its optional `commands` array can only narrow the fixed command lists, and unset allows every listed command.
+Execution is allowed unless the profile sets `"rtr": {"enabled": false}`, and the API client's RTR scopes decide.
+The optional `commands` array can only narrow the fixed command lists.
+`"rtr": {"enabled": true}` without `commands` keeps allowing only the read commands, and no `rtr` setting allows every listed command.
+With `FALCON_AXI_HOSTED=1`, the selected file profile must set `"rtr": {"enabled": true}` before execution.
 The preview labels each command `effect: read` or `effect: write` and names the scope Falcon checks: `Real time response:read`, `Real time response:write` for responder commands, or `Real time response (admin):write` for admin commands.
 Falcon decides whether the API client may run the command, and falcon-axi passes Falcon's refusal on as `SCOPE_DENIED` after deleting the session.
 Add `--execute --confirm '<device_id>:<complete command>'` to execute exactly that host and command, including all arguments.
@@ -75,7 +80,8 @@ The GET is never replayed.
 There is no pagination, cursor, or field selection; a response is capped at 4 MiB and a binary body is refused.
 
 `raw write --method POST|PUT|PATCH|DELETE --path <api-path> [--query ...] [--query-file <file|->] [--body-file <file|->]` sends one write to the selected cloud with the profile's bearer token and prints the status, content type, and redacted body as TOON.
-It needs no profile opt-in, preview, `--confirm`, or journal, and works with any resolved credential.
+It needs no preview, `--confirm`, or journal.
+`writes.allowWrites: false` or a `writes.operations` list without `"raw-write"` refuses it, and a hosted run (`FALCON_AXI_HOSTED=1`) leaves it to `FALCON_AXI_READ_ONLY`.
 The path satisfies the same syntax checks as `raw get`, and the body, when given, is one JSON object or array of at most 1 MiB.
 `FALCON_AXI_READ_ONLY=1` refuses it before authentication, and the transport refuses it again.
 

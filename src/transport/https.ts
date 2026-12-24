@@ -85,6 +85,12 @@ function failure(error: unknown): CliError {
   );
 }
 
+// Counts requests handed to the network. A write that fails before its request is counted was not sent.
+let handoffs = 0;
+export function handoffCount(): number {
+  return handoffs;
+}
+
 // The sole network sink. Only frozen requests registered in this module carry authority.
 async function send(
   prepared: Prepared,
@@ -236,6 +242,7 @@ async function send(
         tunnelAgent = new https.Agent({ keepAlive: false });
         tunnelAgent.createConnection = () => socket;
       }
+      handoffs++;
       request = https.request(
         {
           hostname: target.hostname,

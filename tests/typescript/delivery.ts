@@ -1,3 +1,4 @@
+import http from "node:http";
 import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import type { IncomingMessage } from "node:http";
@@ -64,4 +65,17 @@ https.request = ((
   }
   return result;
 }) as typeof https.request;
+const proxyRequest = http.request;
+if (process.env.S01_PROXY_SOCKET)
+  // Test-owned: the loopback proxy listens on a socket file the network guard permits.
+  http.request = ((
+    url: URL,
+    options: http.RequestOptions,
+    callback?: (response: IncomingMessage) => void,
+  ) =>
+    proxyRequest(
+      url,
+      { ...options, socketPath: process.env.S01_PROXY_SOCKET },
+      callback,
+    )) as typeof http.request;
 syncBuiltinESMExports();
