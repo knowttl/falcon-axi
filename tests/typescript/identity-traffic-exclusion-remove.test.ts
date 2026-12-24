@@ -338,6 +338,26 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
       assert.deepEqual(output.after, []);
     });
 
+    test("S13 identity traffic-exclusion remove does not take an empty list acknowledgement as confirmation when the re-read fails", async () => {
+      const env = await state();
+      const confirm = await confirmValue();
+      tenant(snapshot(), { status: 500, body: {} }, acceptedEmptyList);
+      const result = await run(
+        args("ops", ips, "--execute", "--confirm", confirm),
+        env,
+      );
+      assert.equal(result.code, 1, result.stdout);
+      const output = value(result.stdout);
+      assert.equal(output.code, "UPSTREAM_ERROR");
+      assert.match(String(output.error), /did not confirm/);
+      assert.match(
+        (output.help as string[]).join("\n"),
+        /could not be re-read/,
+      );
+      assert.deepEqual(output.before, []);
+      assert.equal((await journal(env))[1]!.outcome, "responded");
+    });
+
     test("S13 identity traffic-exclusion remove accepts a typed list acknowledgement", async () => {
       const env = await state();
       const confirm = await confirmValue();

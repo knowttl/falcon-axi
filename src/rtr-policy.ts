@@ -105,11 +105,14 @@ export interface RtrPolicy {
   /** rtr.enabled true without rtr.commands allows only the read commands. */
   readonly readsOnly?: boolean;
 }
+// A hosted run accepts only the commands of release 1.4.0.
+const acceptedCommands = (): readonly string[] =>
+  hosted() ? RTR_COMMANDS : RTR_ALL_COMMANDS;
 // No rtr setting lets the API client's RTR scopes decide. A hosted run keeps execution off until the profile enables it.
 // rtr.enabled true without rtr.commands keeps the read commands it allowed before, so existing profiles keep their meaning.
 export function rtrPolicy(value: unknown): RtrPolicy {
-  if (value === undefined)
-    return { enabled: !hosted(), commands: RTR_ALL_COMMANDS };
+  const accepted = acceptedCommands();
+  if (value === undefined) return { enabled: !hosted(), commands: accepted };
   if (
     !object(value) ||
     (value.enabled !== undefined && typeof value.enabled !== "boolean") ||
@@ -118,7 +121,7 @@ export function rtrPolicy(value: unknown): RtrPolicy {
       (!Array.isArray(value.commands) ||
         value.commands.some(
           (item: unknown) =>
-            typeof item !== "string" || !RTR_ALL_COMMANDS.includes(item),
+            typeof item !== "string" || !accepted.includes(item),
         )))
   )
     throw new CliError(
@@ -133,7 +136,7 @@ export function rtrPolicy(value: unknown): RtrPolicy {
         ? [...new Set(value.commands as string[])]
         : value.enabled === true
           ? RTR_COMMANDS
-          : RTR_ALL_COMMANDS,
+          : accepted,
   };
 }
 // Artium sets FALCON_AXI_HOSTED=1 on every start path. A hosted run keeps the opt-in rules of release 1.4.0.
@@ -220,12 +223,32 @@ export function commandTokens(command: string): string[] {
   }
   return tokens;
 }
+function refuseShellSyntax(command: string, tokens: readonly string[]): void {
+  if (/[;|&<>`$]/.test(command))
+    throw new CliError(
+      "VALIDATION_ERROR",
+      "RTR requires one command without shell syntax or control characters",
+    );
+  if (
+    tokens.some(
+      (token) =>
+        /[()]/.test(token) &&
+        !(["'", '"'].includes(token[0]!) && token.at(-1) === token[0]),
+    )
+  )
+    throw new CliError(
+      "VALIDATION_ERROR",
+      "RTR parentheses require a quoted data argument",
+    );
+}
+/** Parses the command of an invocation, and again of the grant that is sent. */
 export function parseRtr(
   command: string,
   allowed: readonly string[],
   readsOnly = false,
 ): RtrCommand {
-  if (allowed.some((name) => !RTR_ALL_COMMANDS.includes(name)))
+  const accepted = acceptedCommands();
+  if (allowed.some((name) => !accepted.includes(name)))
     throw new CliError(
       "CONFIG_INVALID",
       "RTR command restriction cannot widen the standard set",
@@ -242,6 +265,7 @@ export function parseRtr(
   const tokens = commandTokens(command);
   if (!tokens.length)
     throw new CliError("VALIDATION_ERROR", "RTR command is empty");
+  if (hosted()) refuseShellSyntax(command, tokens);
   const name =
     SUBCOMMAND_FAMILIES.includes(tokens[0]!) &&
     RTR_ALL_COMMANDS.includes(`${tokens[0]} ${tokens[1] ?? ""}`)
@@ -267,24 +291,12 @@ export function parseRtr(
       ],
     );
   const parsed = rtrCommand(name);
-  if (parsed.effect === "read") {
-    if (/[;|&<>`$]/.test(command))
-      throw new CliError(
-        "VALIDATION_ERROR",
-        "RTR requires one command without shell syntax or control characters",
-      );
-    if (
-      tokens.some(
-        (token) =>
-          /[()]/.test(token) &&
-          !(["'", '"'].includes(token[0]!) && token.at(-1) === token[0]),
-      )
-    )
-      throw new CliError(
-        "VALIDATION_ERROR",
-        "RTR parentheses require a quoted data argument",
-      );
-  }
+  if (parsed.effect === "read") refuseShellSyntax(command, tokens);
+  if (!allowed.includes(name) && hosted())
+    throw new CliError(
+      "READ_ONLY_VIOLATION",
+      "RTR command is outside the effective read-only command set",
+    );
   if (!allowed.includes(name) && readsOnly)
     throw new CliError(
       "READ_ONLY_VIOLATION",

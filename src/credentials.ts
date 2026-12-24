@@ -7,7 +7,7 @@ import schema from "./axi-credential.schema.json" with { type: "json" };
 import { CliError, object } from "./core.js";
 import { registerSecret, registerMemberCid } from "./render.js";
 import { verifyWindowsFile } from "./windows-acl.js";
-import { hosted, rtrPolicy } from "./rtr-policy.js";
+import { hosted, RTR_COMMANDS, rtrPolicy } from "./rtr-policy.js";
 import type { RtrPolicy } from "./rtr-policy.js";
 
 export interface Credential {
@@ -113,6 +113,23 @@ async function checkLegacy(path: string): Promise<void> {
       ],
     );
 }
+// A hosted run accepts the profile settings of release 1.4.0 and showSecrets, so a partial setting is refused.
+const { rtr, writes } = schema.properties;
+const hostedSchema = {
+  ...schema,
+  properties: {
+    ...schema.properties,
+    rtr: {
+      ...rtr,
+      required: ["enabled"],
+      properties: {
+        ...rtr.properties,
+        commands: { type: "array", items: { enum: RTR_COMMANDS } },
+      },
+    },
+    writes: { ...writes, required: ["allowWrites", "operations"] },
+  },
+};
 export interface Profiles {
   profiles: Record<string, Record<string, unknown>>;
   defaultProfile?: string;
@@ -143,7 +160,9 @@ export async function loadProfiles(
       "CONFIG_INVALID",
       "config.json requires version 1 and a profiles object",
     );
-  const validate = new Ajv2020({ strict: false }).compile(schema);
+  const validate = new Ajv2020({ strict: false }).compile(
+    hosted() ? hostedSchema : schema,
+  );
   for (const [name, entry] of Object.entries(document.profiles)) {
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(name))
       throw new CliError("CONFIG_INVALID", "invalid profile name");

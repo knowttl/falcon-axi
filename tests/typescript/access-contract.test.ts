@@ -8,6 +8,15 @@ import { directory, recordedResponse, reset, run, wire } from "./harness.js";
 // Synthetic responses only. Routes cite docs/design/v1.md section 2.2: delete_policy_rules,
 // api_preempt_proxy_post_graphql and the raw route used by tests/typescript/raw.test.ts.
 let config: string;
+// A hosted run refuses a file that holds a partial setting, so those profiles have their own file.
+let partial: string;
+const partialProfiles = ["all", "off", "listed", "rtrBare", "rtrListed"];
+const select = (profile: string): string[] => [
+  "--config",
+  partialProfiles.includes(profile) ? partial : config,
+  "--profile",
+  profile,
+];
 const host = "a".repeat(32);
 beforeEach(async () => {
   reset();
@@ -17,15 +26,28 @@ beforeEach(async () => {
     clientSecret: { env: "ARTIUM_SECRET_0" },
     ...extra,
   });
+  partial = join(directory, "access-contract-partial.json");
+  await writeFile(
+    partial,
+    JSON.stringify({
+      version: 1,
+      profiles: {
+        all: profile({ writes: { allowWrites: true } }),
+        off: profile({ writes: { allowWrites: false } }),
+        listed: profile({ writes: { operations: ["identity-rule-create"] } }),
+        rtrBare: profile({ rtr: {} }),
+        rtrListed: profile({ rtr: { commands: ["ps"] } }),
+      },
+    }),
+    { mode: 0o600 },
+  );
   await writeFile(
     config,
     JSON.stringify({
       version: 1,
       profiles: {
         open: profile(),
-        all: profile({ writes: { allowWrites: true } }),
-        off: profile({ writes: { allowWrites: false } }),
-        listed: profile({ writes: { operations: ["identity-rule-create"] } }),
+        offEmpty: profile({ writes: { allowWrites: false, operations: [] } }),
         empty: profile({ writes: { allowWrites: true, operations: [] } }),
         shown: profile({ showSecrets: true }),
         writer: profile({
@@ -40,8 +62,6 @@ beforeEach(async () => {
         }),
         rtrOn: profile({ rtr: { enabled: true } }),
         rtrOff: profile({ rtr: { enabled: false } }),
-        rtrBare: profile({ rtr: {} }),
-        rtrListed: profile({ rtr: { commands: ["ps"] } }),
       },
     }),
     { mode: 0o600 },
@@ -62,7 +82,7 @@ const rule = (profile?: string, ...rest: string[]): string[] => [
   "rule",
   "delete",
   "synthetic-rule",
-  ...(profile ? ["--config", config, "--profile", profile] : []),
+  ...(profile ? select(profile) : []),
   ...rest,
 ];
 for (const [name, profile, extra] of [
@@ -78,10 +98,7 @@ for (const [name, profile, extra] of [
             "identity",
             "rule",
             "create",
-            "--config",
-            config,
-            "--profile",
-            "listed",
+            ...select("listed"),
             "--body-file",
             await ruleBody(),
           ]
@@ -149,10 +166,7 @@ const graphql = (profile: string): string[] => [
   "graphql",
   "--query",
   mutation,
-  "--config",
-  config,
-  "--profile",
-  profile,
+  ...select(profile),
 ];
 test("an identity graphql mutation obeys the profile's write setting outside a hosted run", async () => {
   const refused = await run(graphql("off"));
@@ -167,7 +181,7 @@ test("an identity graphql mutation obeys the profile's write setting outside a h
       },
     },
   });
-  const hostedRun = await run(graphql("off"), hosted);
+  const hostedRun = await run(graphql("offEmpty"), hosted);
   assert.equal(hostedRun.code, 0, hostedRun.stdout);
   assert.equal(sent().length, 1);
 });
@@ -178,7 +192,7 @@ const rtr = (profile: string | undefined, ...rest: string[]): string[] => [
   host,
   "--command",
   "ps",
-  ...(profile ? ["--config", config, "--profile", profile] : []),
+  ...(profile ? select(profile) : []),
   ...rest,
 ];
 const preview = (stdout: string) =>
@@ -196,7 +210,7 @@ for (const [name, profile, extra, enabled, commands] of [
   ],
   ["an rtr.commands list", "rtrListed", {}, true, 1],
   ["rtr.enabled false", "rtrOff", {}, false, 47],
-  ["a hosted run without rtr", "open", hosted, false, 47],
+  ["a hosted run without rtr", "open", hosted, false, 15],
   ["a hosted run with rtr.enabled true and no list", "rtrOn", hosted, true, 15],
 ] as const)
   test(`rtr run previews ${name}`, async () => {
@@ -251,7 +265,7 @@ const get = (profile: string | undefined): string[] => [
   "get",
   "--path",
   "/example/entities/things/v1",
-  ...(profile ? ["--config", config, "--profile", profile] : []),
+  ...(profile ? select(profile) : []),
 ];
 const notice = /showSecrets: true/;
 test("vendor secrets of every type are replaced by default and the output says once how to show them", async () => {
@@ -312,10 +326,7 @@ test("a write preview keeps hiding secrets with showSecrets on", async () => {
     host,
     "--command",
     "ls password=synthetic-preview-secret",
-    "--config",
-    config,
-    "--profile",
-    "shown",
+    ...select("shown"),
   ]);
   assert.equal(result.code, 0, result.stdout);
   assert.doesNotMatch(result.stdout, /synthetic-preview-secret/);
@@ -410,10 +421,7 @@ test("a write preview hides the caller's secrets with showSecrets on and adds no
     "identity",
     "rule",
     "create",
-    "--config",
-    config,
-    "--profile",
-    "shown",
+    ...select("shown"),
     "--body-file",
     body,
   ]);
@@ -467,10 +475,7 @@ for (const [name, operation, args] of [
   for (const status of [401, 403]) {
     const argv = async (): Promise<string[]> => [
       ...(await args()),
-      "--config",
-      config,
-      "--profile",
-      "writer",
+      ...select("writer"),
     ];
     test(`${name} refused by Falcon with HTTP ${status} says nothing changed, with the reason and no reconcile help`, async () => {
       const command = await argv();
@@ -747,10 +752,7 @@ test("a write command refused under rtr.enabled true without rtr.commands names 
     host,
     "--command",
     "kill 42",
-    "--config",
-    config,
-    "--profile",
-    "rtrOn",
+    ...select("rtrOn"),
   ]);
   assert.equal(result.code, 1, result.stdout);
   assert.match(

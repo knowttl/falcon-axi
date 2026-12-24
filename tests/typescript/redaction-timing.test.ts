@@ -1,11 +1,41 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  redact,
   redactAssignments,
   redactText,
   redactTokens,
   registerSecret,
 } from "../../src/render.js";
+
+// Processor time, so other work on the machine does not count.
+const fastest = (text: string, hide: (text: string) => unknown): number => {
+  let best = Infinity;
+  for (let round = 0; round < 3; round++) {
+    const started = process.cpuUsage();
+    hide(text);
+    const { user, system } = process.cpuUsage(started);
+    best = Math.min(best, (user + system) / 1000);
+  }
+  return best;
+};
+// First, because a later test registers thousands of secrets.
+test("hiding stays linear when quotes never close and markers fill the text", () => {
+  for (const unit of [
+    'token=\\"',
+    "token=\\'x-api-key=\\\"",
+    "password=[redacted]",
+    '{"a":"password=[redacted]x"}\n',
+    "eyJ-----BEGIN ",
+  ]) {
+    const small = fastest(unit.repeat(Math.ceil(20000 / unit.length)), redact);
+    const large = fastest(unit.repeat(Math.ceil(200000 / unit.length)), redact);
+    assert.ok(
+      large < 30 * Math.max(small, 3),
+      `${JSON.stringify(unit)} ${small} ${large}`,
+    );
+  }
+});
 
 test("token redaction stays linear on long eyJ runs and unterminated private keys", () => {
   const inputs = [
@@ -47,23 +77,20 @@ test("text redaction with many registered secrets reuses one sorted list", () =>
   assert.doesNotMatch(redactText(text), /synthetic-speed-secret/);
 });
 
-const fastest = (text: string): number => {
-  let best = Infinity;
-  for (let round = 0; round < 3; round++) {
-    const started = performance.now();
-    redactAssignments(text);
-    best = Math.min(best, performance.now() - started);
-  }
-  return best;
-};
 test("folded authorization redaction stays linear on hostile text", () => {
   for (const unit of [
     "authorization:",
     'authorization="',
     "authorization: x\n",
   ]) {
-    const small = fastest(unit.repeat(Math.ceil(90000 / unit.length)));
-    const large = fastest(unit.repeat(Math.ceil(900000 / unit.length)));
+    const small = fastest(
+      unit.repeat(Math.ceil(90000 / unit.length)),
+      redactAssignments,
+    );
+    const large = fastest(
+      unit.repeat(Math.ceil(900000 / unit.length)),
+      redactAssignments,
+    );
     // Ten times the text takes about ten times as long, and a quadratic scan about a hundred.
     assert.ok(
       large < 30 * Math.max(small, 1),
