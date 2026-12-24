@@ -230,7 +230,7 @@ const DESCRIBING_WORDS = new Set([
   "max",
   "min",
 ]);
-// These name a page cursor, but only before the word token: prev_password and sync_secret hold secrets.
+// These name a page cursor, but only right before the word token: prev_password and prev_access_token hold secrets.
 const CURSOR_WORDS = new Set([
   "last",
   "next",
@@ -263,10 +263,7 @@ export const namesVendorSecret = (name: string): boolean => {
     .filter(Boolean);
   const match = SECRET_NAME.exec(words.join(""));
   if (!match) return false;
-  const describes = (word: string): boolean =>
-    DESCRIBING_WORDS.has(word) ||
-    (match[0] === "token" && CURSOR_WORDS.has(word));
-  if (describes(words[0]!)) return false;
+  if (DESCRIBING_WORDS.has(words[0]!)) return false;
   let index = 0;
   let offset = 0;
   while (offset + words[index]!.length <= match.index)
@@ -275,7 +272,13 @@ export const namesVendorSecret = (name: string): boolean => {
     match.index > offset
       ? words[index]!.slice(0, match.index - offset)
       : words[index - 1];
-  return before === undefined || !describes(before);
+  return (
+    before === undefined ||
+    !(
+      DESCRIBING_WORDS.has(before) ||
+      (match[0] === "token" && CURSOR_WORDS.has(before))
+    )
+  );
 };
 type Hide = false | "own" | "vendor";
 const keyKind = (name: string): Hide => {
@@ -319,10 +322,11 @@ export const isPairValue = (name: string): boolean =>
   pairValueFields.includes(name.toLowerCase());
 export const isSecretKey = (name: string): boolean =>
   secretKeys.has(name.toLowerCase());
-// whole also hides the rest of a value after a quoted part, such as password="[redacted]"rest.
+// whole also hides the rest of a value after a quoted part, such as password="[redacted]"rest, and a
+// name written as a switch, --authorization=Basic ...
 const assignmentFor = (keys: Iterable<string>, whole = false): RegExp =>
   new RegExp(
-    `(?<![\\w.#-])(?:(authorization)(["']?[ \\t]*[:=][ \\t]*)(?:[a-z][a-z0-9+.-]*[ \\t]+)?|(${[
+    `(?<![\\w.#-])(?:(${whole ? "-{0,2}" : ""}authorization)(["']?[ \\t]*[:=][ \\t]*)(?:[a-z][a-z0-9+.-]*[ \\t]+)?|(${[
       ...keys,
     ]
       .filter((key) => key !== "authorization")
@@ -345,13 +349,15 @@ const lineEnd = (value: string, from: number): number => {
   lineBreak.lastIndex = from;
   return lineBreak.exec(value)?.index ?? value.length;
 };
-const foldedStart = /(?<![\w.#-])(authorization)(["']?[ \t]*[:=][ \t]*)/gi;
+const foldedStart =
+  /(?<![\w.#-])(-{0,2}authorization)(["']?[ \t]*[:=][ \t]*)/gi;
 // One pass: a header that is not folded skips the rest of its line, so no text is scanned twice.
 function redactFoldedAuthorization(value: string): string {
   let output = "";
   let cursor = 0;
   foldedStart.lastIndex = 0;
   for (let match; (match = foldedStart.exec(value)); ) {
+    if (match[1]!.startsWith("-") && hostedLegacy()) continue;
     let end = lineEnd(value, foldedStart.lastIndex);
     const first = end;
     for (;;) {
@@ -392,28 +398,57 @@ function redactNamedValues(value: string): string {
     if (!kind || (secretKeys.has(name.toLowerCase()) && !match[1])) continue;
     valueAt.lastIndex = namedValue.lastIndex;
     const found = valueAt.exec(value);
-    if (
-      !found ||
-      STATUS_VALUE.test(found[1]!.replace(/^(["'])(.*)\1$/s, "$2").trim())
-    )
-      continue;
+    if (!found || (kind === "vendor" && STATUS_VALUE.test(found[1]!))) continue;
     hid(kind, found[1]);
     output += `${value.slice(cursor, namedValue.lastIndex)}[redacted]`;
     cursor = namedValue.lastIndex = valueAt.lastIndex;
   }
   return output + value.slice(cursor);
 }
-// The password ends at the last @ before a quote, comma or bracket. Only without such an @ may it hold
-// one of those itself, and a port before one, as in "https://host:8080","a@b", is no password.
-const userinfo =
-  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/[^\s:@\/?#]*:)([^\s\/?#"',;)\]}<>]+(?=@)|(?!\d{0,5}["',;)\]}<>])[^\s\/?#@]+)@/gi;
+const urlPassword = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:@\/?#]*:/gi;
+const authorityRest = /[^\s\/?#]*/y;
+const port = /^\d{1,5}["',;)\]}<>]/;
+const hostThenText = /^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d{1,5})?["',;)\]}<>]/i;
+// Hides the password in https://user:password@host. A URL in quotes ends at its closing quote. A password may
+// hold a raw @, so the last one counts, but not one after a complete host and a quote, comma or bracket, as in
+// "https://user:password@host,alice@example.com". A number before such a sign is a port.
+function redactUrlPasswords(value: string, hide: (secret: string) => void) {
+  let output = "";
+  let cursor = 0;
+  urlPassword.lastIndex = 0;
+  for (let match; (match = urlPassword.exec(value)); ) {
+    const start = urlPassword.lastIndex;
+    authorityRest.lastIndex = start;
+    let rest = authorityRest.exec(value)![0];
+    const quote = /\\*["']$/.exec(
+      value.slice(Math.max(0, match.index - 8), match.index),
+    )?.[0];
+    if (quote) {
+      let end = rest.indexOf(quote);
+      while (end > 0 && rest[end - 1] === "\\")
+        end = rest.indexOf(quote, end + 1);
+      if (end !== -1) rest = rest.slice(0, end);
+    }
+    let at = rest.indexOf("@");
+    if (at === -1 || port.test(rest)) continue;
+    for (let next; (next = rest.indexOf("@", at + 1)) !== -1; at = next)
+      if (hostThenText.test(rest.slice(at + 1, next))) break;
+    if (at === 0) continue;
+    hide(rest.slice(0, at));
+    output += `${value.slice(cursor, start)}[redacted]`;
+    cursor = urlPassword.lastIndex = start + at;
+  }
+  return output + value.slice(cursor);
+}
 export function redactAssignments(value: string): string {
   const extended = !hostedLegacy() && !vendorSecrets?.show;
   const text = redactFoldedAuthorization(value)
     .replace(
-      /(?<![\w.#-])(authorization)(["']?[ \t]*[:=][ \t]*)(?:[a-z][a-z0-9+.-]*[ \t]+)?[\w-]+[ \t]*=[^\r\n]*/gi,
-      (_match, key: string, separator: string) =>
-        `${key}${separator}[redacted]`,
+      /(?<![\w.#-])(-{0,2}authorization)(["']?[ \t]*[:=][ \t]*)(?:[a-z][a-z0-9+.-]*[ \t]+)?[\w-]+[ \t]*=[^\r\n]*/gi,
+      (match, key: string, separator: string) =>
+        key.startsWith("-") && hostedLegacy()
+          ? match
+          : `${key}${separator}[redacted]`,
     )
     .replace(
       vendorSecrets?.show
@@ -439,16 +474,14 @@ export function redactAssignments(value: string): string {
     switchValue,
     (match, head: string, secret: string) => {
       const kind = keyKind(head.slice(1).trim());
-      if (!kind || STATUS_VALUE.test(secret)) return match;
+      if (!kind || (kind === "vendor" && STATUS_VALUE.test(secret)))
+        return match;
       hid(kind, secret);
       return `${head}[redacted]`;
     },
   );
   return extended
-    ? named.replace(userinfo, (_match, head: string, secret: string) => {
-        hid("vendor", secret);
-        return `${head}[redacted]@`;
-      })
+    ? redactUrlPasswords(named, (secret) => hid("vendor", secret))
     : named;
 }
 export function positionalSecretPairs(
@@ -924,7 +957,7 @@ export function errorText(text: string, maximum = 300): string {
   }
 }
 // Secrets are hidden before the cut, so no part of one survives it. A hosted run without
-// showSecrets hides only the own credential and tokens first, as release 1.4.0 did.
+// showSecrets hides only the own credential and tokens first.
 export function truncate(value: string, maximum = 800): string {
   value = hostedLegacy()
     ? redactTokens(redactText(value))

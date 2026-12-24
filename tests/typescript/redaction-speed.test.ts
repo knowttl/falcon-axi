@@ -382,6 +382,11 @@ test("the word right before the secret word decides whether a name holds a secre
     "previousClientSecret",
     "sync_secret",
     "expired_password",
+    "prev_access_token",
+    "last_api_token",
+    "sync_auth_token",
+    "next_access_token",
+    "marker_session_token",
     "revoked_api_key",
     "invalid_token",
   ])
@@ -443,6 +448,50 @@ test("vendor text hides switch and quoted forms but leaves /p: alone", () => {
     [
       '{"url":"https://host:8080","email":"alice@example.com"}',
       '{"url":"https://host:8080","email":"alice@example.com"}',
+    ],
+    [
+      '{"url":"https://user:syn,the@tic@host","email":"alice@example.com"}',
+      '{"url":"https://user:[redacted]@host","email":"alice@example.com"}',
+    ],
+    [
+      "https://user:p,q@r@host,alice@example.com",
+      "https://user:[redacted]@host,alice@example.com",
+    ],
+    ['https://user:a"b@c@host', "https://user:[redacted]@host"],
+    ["https://user:,synthetic@host", "https://user:[redacted]@host"],
+    ["https://user:'synthetic@host", "https://user:[redacted]@host"],
+    ["https://user:@synthetic@host", "https://user:[redacted]@host"],
+    [
+      '{"url":"https://user:open","email":"alice@example.com"}',
+      '{"url":"https://user:open","email":"alice@example.com"}',
+    ],
+    [
+      '{\\"url\\":\\"https://user:synthetic@host\\",\\"email\\":\\"alice@example.com\\"}',
+      '{\\"url\\":\\"https://user:[redacted]@host\\",\\"email\\":\\"alice@example.com\\"}',
+    ],
+    [
+      "run --authorization=Basic synthetic now",
+      "run --authorization=[redacted] now",
+    ],
+    [
+      "run -authorization:ApiKey synthetic now",
+      "run -authorization:[redacted] now",
+    ],
+    [
+      'run --authorization=Digest username="a", response="synthetic"',
+      "run --authorization=[redacted]",
+    ],
+    [
+      "run --authorization: Bearer synthetic\n  synthetic-rest\nnext",
+      "run --authorization: [redacted]\nnext",
+    ],
+    [
+      "run --token=expired -Token expired --client_secret=unknown",
+      "run --token=[redacted] -Token [redacted] --client_secret=[redacted]",
+    ],
+    [
+      'DB_PASSWORD="expired" DB_PASSWORD=expired',
+      "DB_PASSWORD=[redacted] DB_PASSWORD=expired",
     ],
     ["msbuild /p:Configuration=Release", "msbuild /p:Configuration=Release"],
   ] as const)
