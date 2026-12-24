@@ -143,7 +143,10 @@ const observations: Readonly<Record<string, readonly string[]>> = {
   "SR-154": ["sealed registry rejects"],
   "SR-155": ["sealed registry rejects"],
   "SR-177": ["golden scopes"],
-  "SR-184": ["S12 emitted hooks", "S12 retained TOML"],
+  "SR-184": [
+    "S12 emitted hooks",
+    "S12 setup never creates or edits Codex config.toml",
+  ],
   "SR-185": ["S12 non-durable", "S12 malformed", "S12 hook status"],
   "SR-188": ["S13 generated parser"],
   "SR-189": [
