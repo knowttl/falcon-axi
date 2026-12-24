@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.0.1](https://github.com/knowttl/falcon-axi/compare/npm-v2.0.0...npm-v2.0.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* fail a traffic exclusion removal that Falcon did not confirm ([ba6af06](https://github.com/knowttl/falcon-axi/commit/ba6af06e4f243b035d6eb2b67286e439615568b4))
+* hide whole tokens and quoted values next to other secrets in every run ([ba6af06](https://github.com/knowttl/falcon-axi/commit/ba6af06e4f243b035d6eb2b67286e439615568b4))
+* keep the 1.4 rules in hosted runs ([#234](https://github.com/knowttl/falcon-axi/issues/234)) ([ba6af06](https://github.com/knowttl/falcon-axi/commit/ba6af06e4f243b035d6eb2b67286e439615568b4))
+
 ## [2.0.0](https://github.com/knowttl/falcon-axi/compare/npm-v1.4.0...npm-v2.0.0) (2026-12-24)
 
 
