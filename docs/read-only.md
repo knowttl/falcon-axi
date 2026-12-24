@@ -47,7 +47,7 @@ Before executing, check [API client permissions](commands.md#api-client-permissi
 Execution is allowed unless the profile sets `"rtr": {"enabled": false}`, and the API client's RTR scopes decide.
 The optional `commands` array can only narrow the fixed command lists.
 `"rtr": {"enabled": true}` without `commands` keeps allowing only the read commands, and no `rtr` setting allows every listed command.
-With `FALCON_AXI_HOSTED=1`, the selected file profile must set `"rtr": {"enabled": true}` before execution.
+With `FALCON_AXI_HOSTED=1`, the selected file profile must set `"rtr": {"enabled": true}` before execution, and only the read commands are accepted, even to preview.
 The preview labels each command `effect: read` or `effect: write` and names the scope Falcon checks: `Real time response:read`, `Real time response:write` for responder commands, or `Real time response (admin):write` for admin commands.
 Falcon decides whether the API client may run the command, and falcon-axi passes Falcon's refusal on as `SCOPE_DENIED` after deleting the session.
 Add `--execute --confirm '<device_id>:<complete command>'` to execute exactly that host and command, including all arguments.
