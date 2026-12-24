@@ -470,6 +470,43 @@ test("vendor text hides switch and quoted forms but leaves /p: alone", () => {
       '{\\"url\\":\\"https://user:[redacted]@host\\",\\"email\\":\\"alice@example.com\\"}',
     ],
     [
+      "https://host:8080,alice@example.com",
+      "https://host:8080,alice@example.com",
+    ],
+    [
+      "https://[2001:db8::1]:8080,alice@example.com",
+      "https://[2001:db8::1]:8080,alice@example.com",
+    ],
+    [
+      "https://user:synthetic@[2001:db8::1]:8080,alice@example.com",
+      "https://user:[redacted]@[2001:db8::1]:8080,alice@example.com",
+    ],
+    ["https://[redacted]:synthetic@host", "https://[redacted]:[redacted]@host"],
+    [
+      String.raw`{"path":"c:\\","url":"https://user:open\\",a@b"}`,
+      String.raw`{"path":"c:\\","url":"https://user:open\\",a@b"}`,
+    ],
+    [
+      String.raw`{"url":"https://user:synthetic@host\\",a@b"}`,
+      String.raw`{"url":"https://user:[redacted]@host\\",a@b"}`,
+    ],
+    [
+      String.raw`{\"url\":\"https://user:synthetic@host\\\",a@b\"}`,
+      String.raw`{\"url\":\"https://user:[redacted]@host\\\",a@b\"}`,
+    ],
+    [
+      String.raw`foo\\"https://user:open","x":"a@b"`,
+      String.raw`foo\\"https://user:open","x":"a@b"`,
+    ],
+    [
+      String.raw`{"url":"https://user:syn\"the@tic@host","x":"a@b"}`,
+      String.raw`{"url":"https://user:[redacted]@host","x":"a@b"}`,
+    ],
+    [
+      String.raw`{\"url\":\"https://user:syn\\\"the@tic@host\",\"x\":\"a@b\"}`,
+      String.raw`{\"url\":\"https://user:[redacted]@host\",\"x\":\"a@b\"}`,
+    ],
+    [
       "run --authorization=Basic synthetic now",
       "run --authorization=[redacted] now",
     ],
@@ -496,6 +533,17 @@ test("vendor text hides switch and quoted forms but leaves /p: alone", () => {
     ["msbuild /p:Configuration=Release", "msbuild /p:Configuration=Release"],
   ] as const)
     assert.equal(redactAssignments(text), expected, text);
+});
+test("a hosted run leaves an authorization switch as release 1.4.0 did", () => {
+  for (const text of [
+    "run --authorization: Bearer synthetic\n  synthetic-rest\nnext",
+    'run -authorization:Digest username="a", response="synthetic"',
+    "https://user:synthetic@host/x",
+  ])
+    assert.equal(
+      revealingNow({ secretsNotice: false }, () => redactAssignments(text)),
+      text,
+    );
 });
 test("an own-named switch is hidden without a notice, also with showSecrets", () => {
   const text = "run --client_secret=synthetic-switch -Token synthetic-ps";

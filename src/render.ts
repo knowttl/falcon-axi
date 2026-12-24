@@ -405,10 +405,20 @@ function redactNamedValues(value: string): string {
   }
   return output + value.slice(cursor);
 }
-const urlPassword = /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:@\/?#]*:/gi;
+// The host may be an IPv6 address in brackets, which is not a user name.
+const urlPassword =
+  /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/(?!\[[\da-f.]*:[^\s\]@\/?#]*\])[^\s:@\/?#]*:/gi;
 const authorityRest = /[^\s\/?#]*/y;
 const port = /^\d{1,5}["',;)\]}<>]/;
-const hostThenText = /^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d{1,5})?["',;)\]}<>]/i;
+const hostThenText = /^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d{1,5})?\\*["',;)\]}<>]/i;
+// The backslashes right before a quote say how deep in nested JSON text it stands: none or an escaped
+// backslash is depth 1, \" is depth 2, \\\" is depth 4. A string ends at its own quote of the same depth.
+function quoteDepth(value: string, quote: number): number {
+  let start = quote;
+  while (value[start - 1] === "\\") start--;
+  const slashes = quote - start + 1;
+  return slashes & -slashes;
+}
 // Hides the password in https://user:password@host. A URL in quotes ends at its closing quote. A password may
 // hold a raw @, so the last one counts, but not one after a complete host and a quote, comma or bracket, as in
 // "https://user:password@host,alice@example.com". A number before such a sign is a port.
@@ -420,12 +430,12 @@ function redactUrlPasswords(value: string, hide: (secret: string) => void) {
     const start = urlPassword.lastIndex;
     authorityRest.lastIndex = start;
     let rest = authorityRest.exec(value)![0];
-    const quote = /\\*["']$/.exec(
-      value.slice(Math.max(0, match.index - 8), match.index),
-    )?.[0];
-    if (quote) {
+    const open = match.index - 1;
+    const quote = value[open];
+    if (quote === '"' || quote === "'") {
+      const depth = quoteDepth(value, open);
       let end = rest.indexOf(quote);
-      while (end > 0 && rest[end - 1] === "\\")
+      while (end !== -1 && quoteDepth(rest, end) !== depth)
         end = rest.indexOf(quote, end + 1);
       if (end !== -1) rest = rest.slice(0, end);
     }
