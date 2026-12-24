@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.0.0](https://github.com/knowttl/falcon-axi/compare/npm-v1.4.0...npm-v2.0.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* a profile without a writes or rtr setting, and the environment profile, can now preview and send every dedicated write, raw write and identity graphql mutation and run every RTR command the API client allows. Each setting refuses exactly this. FALCON_AXI_READ_ONLY=1 refuses every dedicated write, raw write, identity graphql mutation, RTR execution and search lifecycle command. writes.allowWrites false refuses every dedicated write, raw write and identity graphql mutation. A writes.operations list, including an empty one, refuses every dedicated write it does not name, raw write unless it names "raw-write", and identity graphql mutations unless it names "identity-graphql". Neither write setting refuses search start, search stop, identity activity, host usb or malquery search. rtr.enabled false refuses every RTR command, and an rtr.commands list refuses every RTR command it does not name. rtr.enabled true without rtr.commands refuses every RTR command that is not a read, as in release 1.4.0, which reverts the unreleased change that allowed every command. To keep the old refusals set writes.allowWrites false or a writes.operations list, set rtr.enabled false or an rtr.commands list, or set FALCON_AXI_READ_ONLY=1. FALCON_AXI_HOSTED=1 keeps the release 1.4.0 access rules: dedicated writes need a file profile with writes.allowWrites true and the operation listed, RTR execution needs a file profile with rtr.enabled true, raw write and identity graphql stay gated only by FALCON_AXI_READ_ONLY, and reads without a showSecrets setting print as before. Hosted runs also differ from main where the tool's own client secret and token are hidden in percent escapes of any case and in exact base64 forms, overlapping own secrets are hidden together, an unquoted placeholder no longer keeps the rest of a secret visible, own secrets and tokens are hidden before a long text is cut, a write or RTR command that fails before hand-off says it was not sent, and rtr.enabled true without rtr.commands allows only the read commands. An empty FALCON_AXI_HOSTED or FALCON_AXI_SHOW_SECRETS counts as unset. Hosts that must keep the release behaviour set FALCON_AXI_HOSTED=1 on every start path and pin rtr.enabled and rtr.commands explicitly.
+
+### Features
+
+* let the API client's permissions decide reads, writes and RTR, with optional restrictions and a secrets switch ([#231](https://github.com/knowttl/falcon-axi/issues/231)) ([a2a56dd](https://github.com/knowttl/falcon-axi/commit/a2a56dd9c2ebeb43d040ce695448f98137e16791))
+
+
+### Bug Fixes
+
+* **detection:** print account, file, and description fields in detection show ([#212](https://github.com/knowttl/falcon-axi/issues/212)) ([611da7f](https://github.com/knowttl/falcon-axi/commit/611da7f56fbc18bb82c0afec691b033abac372a2))
+* **identity:** confirm traffic-exclusion removal from re-read snapshot ([#210](https://github.com/knowttl/falcon-axi/issues/210)) ([86e4dad](https://github.com/knowttl/falcon-axi/commit/86e4dad32f3f0ecad297bf8418f70888d90aee62))
+* keep proxied requests working when the proxy answers first ([#226](https://github.com/knowttl/falcon-axi/issues/226)) ([16c9d32](https://github.com/knowttl/falcon-axi/commit/16c9d32ee16242baa17f3abc274ebbcd572f8508))
+* leave Codex config.toml untouched when installing hooks ([#229](https://github.com/knowttl/falcon-axi/issues/229)) ([0e0eeea](https://github.com/knowttl/falcon-axi/commit/0e0eeea2d67196ebcda7630da987cecbd01f380e))
+* let the RTR scope decide which RTR commands run ([#230](https://github.com/knowttl/falcon-axi/issues/230)) ([5cb4f6d](https://github.com/knowttl/falcon-axi/commit/5cb4f6db12b88da46be702bca2f9f0b946cc13b7))
+* point the non-durable hook install help at the stable release ([#225](https://github.com/knowttl/falcon-axi/issues/225)) ([96b5d22](https://github.com/knowttl/falcon-axi/commit/96b5d22431ed8e4a1247c28d76f48cd83da6453a))
+* **process:** accept standard resources envelope in process show ([#214](https://github.com/knowttl/falcon-axi/issues/214)) ([06dbea1](https://github.com/knowttl/falcon-axi/commit/06dbea17253290594ac2cfc30a742f170c90ecf7))
+* reject wildcard FQL filters in application list before API call ([#220](https://github.com/knowttl/falcon-axi/issues/220)) ([1d18482](https://github.com/knowttl/falcon-axi/commit/1d18482738a5ea0983bf6458f372b1a4add46c7e))
+* report a connection reset after the response starts as an interrupted response ([#227](https://github.com/knowttl/falcon-axi/issues/227)) ([2789fcb](https://github.com/knowttl/falcon-axi/commit/2789fcb58bffea19873bc3be378c8fdaef654600))
+* resolve native pwsh for PowerShell metadata checks on Linux and WSL ([#222](https://github.com/knowttl/falcon-axi/issues/222)) ([14dc41c](https://github.com/knowttl/falcon-axi/commit/14dc41cb0ecfd9ab6c1a323fbffb46088336d303))
+
 ## [1.4.0](https://github.com/knowttl/falcon-axi/compare/npm-v1.3.0...npm-v1.4.0) (2026-12-01)
 
 
