@@ -83,6 +83,7 @@ Without it every listed command is allowed, `"enabled": false` refuses execution
 
 A host that sets `FALCON_AXI_HOSTED=1` keeps the earlier opt-in rules.
 Dedicated writes then need a file profile with `allowWrites: true` and the operation name in `operations`, RTR execution needs a file profile with `"rtr": {"enabled": true}`, environment profiles cannot write, and vendor secrets stay hidden unless the profile sets `showSecrets: true`.
+A hosted run that does not show secrets hides at least every value that release 1.4.0 hid, also with `showSecrets: false`.
 
 ### Vendor secrets
 

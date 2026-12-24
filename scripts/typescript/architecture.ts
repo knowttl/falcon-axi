@@ -14,6 +14,7 @@ const allowed = new Set([
   "./auth.js",
   "./origin.js",
   "./render.js",
+  "./hiding.js",
   "./response.js",
   "./metadata.js",
   "./investigation.js",
