@@ -405,9 +405,9 @@ function redactNamedValues(value: string): string {
   }
   return output + value.slice(cursor);
 }
-// The host may be an IPv6 address in brackets, which is not a user name.
+// An IPv6 host in brackets, with or without a port, is not a user name.
 const urlPassword =
-  /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/(?!\[[\da-f.]*:[\da-f:.]*(?:%[\w.-]*)?\](?![\w-]))[^\s:@\/?#]*:/gi;
+  /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/(?!\[[\da-f.]*:[\da-f:.]*(?:%[\w.-]+)?\](?::\d{1,5})?(?:$|[\s\/?#"',;)\]}<>]))[^\s:@\/?#]*:/gi;
 const authorityRest = /[^\s\/?#]*/y;
 const port = /^\d{1,5}["',;)\]}<>]/;
 const hostThenText = /^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d{1,5})?["',;)\]}<>]/i;

@@ -503,6 +503,17 @@ test("vendor text hides switch and quoted forms but leaves /p: alone", () => {
       '{"url":"https://user:[redacted]@host"}',
     ],
     [
+      "https://[2001:db8::1],alice@example.com",
+      "https://[2001:db8::1],alice@example.com",
+    ],
+    ...[
+      "[2001:db8::1].name:synthetic",
+      "[2001:db8::1]%20:synthetic",
+      "[2001:db8::1]:synthetic",
+      "[2001:db8::1]:8080synthetic",
+      "[2001:db8::1]:8080:synthetic",
+    ].map((user) => [`https://${user}@host`, "https://[2001:[redacted]@host"]),
+    [
       "https://[2001:db8::1]name:synthetic@host",
       "https://[2001:[redacted]@host",
     ],
