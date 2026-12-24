@@ -6,7 +6,8 @@ rtr run                   preview or execute one RTR command on one host
 npx -y @knowttl/falcon-axi rtr run <device_id> --command '<complete command>' [--execute --confirm '<device_id>:<complete command>']
 
 Default: local preview, no network request. Requires one 32-hex device id.
-Execution requires profile rtr.enabled=true and exact host:command confirmation.
+Execution needs exact host:command confirmation and is refused when the profile sets rtr.enabled false.
+With FALCON_AXI_HOSTED=1 it needs a file profile with rtr.enabled true.
 FALCON_AXI_READ_ONLY always forbids execution; previews remain available.
 50-second execution budget; separate 10-second mandatory session deletion budget.
 Output caps: 64 KiB and 64 status requests; incomplete/truncated output is explicit.
@@ -23,7 +24,7 @@ Write commands change the host or its files, and the preview labels them effect:
   admin (Real time response (admin):write): cswindiag, falconscript, put, put-and-run, run
 Write commands were not run on a host by npx -y @knowttl/falcon-axi.
 Falcon decides from the API client's scopes and RTR role, and its refusal is passed on as SCOPE_DENIED.
-An unset rtr.commands allows every command above. A list narrows it.
+With no rtr setting every command above is allowed. rtr.enabled true without rtr.commands allows only the read commands. A list narrows it.
 help, clear and history exist only in the interactive console.
 Read commands refuse shell syntax. Write commands pass it to Falcon as data, for example runscript -Raw.
 get uploads the file to the Falcon cloud. npx -y @knowttl/falcon-axi does not download it.

@@ -195,7 +195,7 @@
     {
       "command": "identity graphql",
       "effect": "dynamic",
-      "note": "resolved per call: a query document is a read and a mutation document is a write"
+      "note": "resolved per call: a query document is a read, and a mutation or any document that cannot be classified is a write"
     },
     {
       "command": "identity sensor list",
@@ -404,7 +404,7 @@
     {
       "command": "raw write",
       "effect": "write",
-      "note": "sends one caller-chosen write without the write gate"
+      "note": "sends one caller-chosen write, refused when the profile turns writes off"
     },
     {
       "command": "auth status",
@@ -464,5 +464,13 @@
       "effect": "local",
       "note": "writes local agent hook settings"
     }
-  ]
+  ],
+  "rawMethods": {
+    "GET": "read",
+    "POST": "write",
+    "PUT": "write",
+    "PATCH": "write",
+    "DELETE": "write"
+  },
+  "unknown": "write"
 }

@@ -1,18 +1,24 @@
 import { readFileSync } from "node:fs";
-import { CliError, normalizeJsonNumber, object } from "./core.js";
+import {
+  CliError,
+  normalizeJsonNumber,
+  object,
+  refusals,
+  refusedWrite,
+} from "./core.js";
 import { pythonJson } from "./cursor.js";
 import { Domain, text } from "./domain.js";
 import type { Output, RecordValue } from "./domain.js";
 import type { Invocation } from "./parser.js";
-import { hasDuplicateJsonMembers, Raw } from "./render.js";
+import { errorText, hasDuplicateJsonMembers, Raw } from "./render.js";
 import { seconds } from "./search.js";
-import { requestException } from "./transport/https.js";
+import { handoffCount, requestException } from "./transport/https.js";
 import {
   document,
   graphqlConnections,
   parseGraphqlDocument,
 } from "./transport/search-authority.js";
-import { readOnly } from "./rtr-policy.js";
+import { readOnly, gateWrite, hosted } from "./rtr-policy.js";
 import { observeRate, responseFailure } from "./auth.js";
 import { malformed } from "./response.js";
 
@@ -244,6 +250,24 @@ export async function identity(domain: Domain): Promise<Output> {
         ? "the Identity Protection mutation"
         : "the Identity Protection query";
       const scopes = ["Identity Protection GraphQL:write"];
+      const refused =
+        mutation &&
+        (response.status === 401 || response.status === 403) &&
+        !hosted()
+          ? refusedWrite(
+              response.status === 401 ? "AUTH_FAILED" : "SCOPE_DENIED",
+              response.status,
+              response.body,
+              response.status === 401
+                ? ["Run `falcon-axi auth status` after updating the credential"]
+                : [
+                    `Grant ${scopes[0]} to the API client in the Falcon console under Support and resources > API clients and keys`,
+                  ],
+              { upstream_status: response.status },
+              errorText,
+            )
+          : undefined;
+      if (refused) throw refused;
       if (response.status === 403)
         throw new CliError(
           "SCOPE_DENIED",
@@ -307,10 +331,25 @@ export async function identity(domain: Domain): Promise<Output> {
       return body.data as RecordValue;
     };
     if (mutation) {
+      gateWrite(
+        domain.credential,
+        "identity-graphql",
+        "identity graphql mutations",
+        true,
+      );
+      const before = handoffCount();
       try {
         return { value: { data: await sendDocument(variables) }, help: [] };
       } catch (error) {
         const reconcile = "Reconcile the target before retrying";
+        if (refusals.has(error as Error)) throw error;
+        if (handoffCount() === before && error instanceof CliError)
+          throw new CliError(
+            error.code,
+            `${error.message}. The write was not sent`,
+            error.help,
+            error.details,
+          );
         if (!(error instanceof CliError))
           throw new CliError(
             "UNKNOWN",

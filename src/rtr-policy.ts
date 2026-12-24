@@ -102,13 +102,17 @@ export function rtrCommand(name: string): RtrCommand {
 export interface RtrPolicy {
   readonly enabled: boolean;
   readonly commands: readonly string[];
+  /** rtr.enabled true without rtr.commands allows only the read commands. */
+  readonly readsOnly?: boolean;
 }
+// No rtr setting lets the API client's RTR scopes decide. A hosted run keeps execution off until the profile enables it.
+// rtr.enabled true without rtr.commands keeps the read commands it allowed before, so existing profiles keep their meaning.
 export function rtrPolicy(value: unknown): RtrPolicy {
   if (value === undefined)
-    return { enabled: false, commands: RTR_ALL_COMMANDS };
+    return { enabled: !hosted(), commands: RTR_ALL_COMMANDS };
   if (
     !object(value) ||
-    typeof value.enabled !== "boolean" ||
+    (value.enabled !== undefined && typeof value.enabled !== "boolean") ||
     Object.keys(value).some((key) => !["enabled", "commands"].includes(key)) ||
     (value.commands !== undefined &&
       (!Array.isArray(value.commands) ||
@@ -119,15 +123,70 @@ export function rtrPolicy(value: unknown): RtrPolicy {
   )
     throw new CliError(
       "CONFIG_INVALID",
-      "rtr requires a boolean enabled and optional commands subset",
+      "rtr accepts an optional boolean enabled and an optional commands subset",
     );
   return {
-    enabled: value.enabled,
+    enabled: (value.enabled as boolean | undefined) ?? !hosted(),
+    readsOnly: value.commands === undefined && value.enabled === true,
     commands:
-      value.commands === undefined
-        ? RTR_ALL_COMMANDS
-        : [...new Set(value.commands as string[])],
+      value.commands !== undefined
+        ? [...new Set(value.commands as string[])]
+        : value.enabled === true
+          ? RTR_COMMANDS
+          : RTR_ALL_COMMANDS,
   };
+}
+// Artium sets FALCON_AXI_HOSTED=1 on every start path. A hosted run keeps the opt-in rules of release 1.4.0.
+export function hosted(): boolean {
+  const value = process.env.FALCON_AXI_HOSTED || "false";
+  if (!/^(true|false|1|0)$/i.test(value))
+    throw new CliError(
+      "CONFIG_INVALID",
+      "FALCON_AXI_HOSTED must be 1, true, 0 or false",
+    );
+  return /^(true|1)$/i.test(value);
+}
+export interface WriteSettings {
+  readonly channel?: "environment" | "file";
+  readonly writes?: {
+    readonly allowWrites?: boolean;
+    readonly operations?: readonly string[];
+  };
+}
+/** Why the selected profile refuses a write operation, or undefined when the API client's scopes decide. */
+export function writeRefusal(
+  credential: WriteSettings,
+  operation: string,
+  passthrough = false,
+): string | undefined {
+  const writes = credential.writes;
+  if (hosted()) {
+    if (passthrough) return undefined;
+    return credential.channel === "file" &&
+      writes?.allowWrites === true &&
+      writes.operations?.includes(operation)
+      ? undefined
+      : `A hosted run needs writes.allowWrites true and "${operation}" in writes.operations on the selected file profile`;
+  }
+  if (writes?.allowWrites === false)
+    return `writes.allowWrites is false on the selected profile and refuses "${operation}". Remove it or set it to true`;
+  if (writes?.operations && !writes.operations.includes(operation))
+    return `writes.operations restricts the selected profile. Add "${operation}" to it or remove the list`;
+  return undefined;
+}
+export function gateWrite(
+  credential: WriteSettings,
+  operation: string,
+  subject: string,
+  passthrough = false,
+): void {
+  const refusal = writeRefusal(credential, operation, passthrough);
+  if (refusal)
+    throw new CliError(
+      "READ_ONLY_VIOLATION",
+      `the selected profile refuses ${subject}`,
+      [refusal],
+    );
 }
 export function readOnly(): boolean {
   const value = process.env.FALCON_AXI_READ_ONLY ?? "false";
@@ -164,6 +223,7 @@ export function commandTokens(command: string): string[] {
 export function parseRtr(
   command: string,
   allowed: readonly string[],
+  readsOnly = false,
 ): RtrCommand {
   if (allowed.some((name) => !RTR_ALL_COMMANDS.includes(name)))
     throw new CliError(
@@ -225,6 +285,14 @@ export function parseRtr(
         "RTR parentheses require a quoted data argument",
       );
   }
+  if (!allowed.includes(name) && readsOnly)
+    throw new CliError(
+      "READ_ONLY_VIOLATION",
+      "RTR command is not a read command, and rtr.enabled true without rtr.commands allows only the read commands",
+      [
+        "Add an rtr.commands list that names the command to the selected profile, or remove the rtr setting so Falcon decides from the API client's scopes",
+      ],
+    );
   if (!allowed.includes(name))
     throw new CliError(
       "READ_ONLY_VIOLATION",

@@ -15,7 +15,10 @@ import {
   managedAudit,
   nextHostedTerminal,
   nextHostedChild,
+  markHostedRuns,
 } from "./harness.js";
+
+markHostedRuns();
 
 afterEach(reset);
 

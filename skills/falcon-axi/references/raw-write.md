@@ -6,7 +6,9 @@ raw write                 send one Falcon API write with the selected profile
 npx -y @knowttl/falcon-axi raw write --method POST|PUT|PATCH|DELETE --path <api-path> [--query <key=value&...>] [--query-file <file|->] [--body-file <file|->]
 
 Sends one write to the selected profile's Falcon cloud and prints the status, content type and body as TOON.
-No profile opt-in, preview, confirmation or journal is needed; FALCON_AXI_READ_ONLY=1 refuses the request before it is sent.
+No preview, confirmation or journal is needed.
+writes.allowWrites false, a writes.operations list without "raw-write", or FALCON_AXI_READ_ONLY=1 refuses the request before it is sent.
+With FALCON_AXI_HOSTED=1 only FALCON_AXI_READ_ONLY=1 refuses it.
 One request, never replayed.
 Use --query-file for secret query values; --query rejects secret-named keys. The file or stdin (-) must contain a JSON object of strings or string arrays.
 The body is one JSON object or array of at most 1 MiB, from a file or stdin (-), without duplicate members at any depth. Query and body cannot both read stdin.

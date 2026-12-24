@@ -88,15 +88,16 @@ To remove addresses from the traffic inspection exclusion list with a before and
 ## Safety, help and failures
 
 Reads and writes are both in scope.
-Every dedicated write command uses the write gate: a file profile opt-in, a dry-run preview, `--execute` with `--confirm`, and a journal; `FALCON_AXI_READ_ONLY=1` wins.
+Every dedicated write command uses the write gate: a profile that does not turn the write off, a dry-run preview, `--execute` with `--confirm`, and a journal, and `FALCON_AXI_READ_ONLY=1` wins.
 The gated confirmation binds the profile, resolved API client, origin, tenant, method, path, query, and body from the preview.
-`raw write` and `identity graphql` mutations are ungated passthrough writes; `FALCON_AXI_READ_ONLY=1` refuses them.
+`raw write` and `identity graphql` mutations are passthrough writes without preview, and the profile's write setting or `FALCON_AXI_READ_ONLY=1` refuses them.
 The `rtr run` preview prints the template `<device_id>:<complete command>`; its confirmation binds only those two values, not the profile or origin.
 `raw get` sends only GET requests to validated routes. It is not guaranteed free of side effects.
 A new write command needs its own review.
 The passive allowlist above changes no tenant data or endpoint state.
 Outside it, `search start`, `search stop`, `host usb` and `identity activity` manage NG-SIEM jobs; `malquery search` creates bounded exact/fuzzy searches.
-`rtr run --execute` opens a real endpoint session even for read-only commands and requires profile opt-in plus exact confirmation; exclude it from passive allowlists.
+`rtr run --execute` opens a real endpoint session even for read-only commands and requires exact confirmation, and the profile can turn it off.
+Exclude it from passive allowlists.
 Responder and admin RTR commands, and eventlog backup/export, are writes. The preview shows `effect: write` and the scope Falcon checks.
 `raw write` changes tenant state at once with no preview or confirmation; exclude `raw write` and `identity graphql` from passive allowlists.
 `setup hooks` writes local agent settings.

@@ -190,13 +190,19 @@ for (const id of ["bad id", "a/b", "a?ids=b", "a&ids=b", "../x", "a%2Fb"])
     assert.equal(wire.length, 0);
   });
 
-test("identity rule delete sends nothing for a profile that did not opt in", async () => {
-  for (const profile of ["reader", "createOnly"]) {
-    const result = await run(args(profile, "synthetic-rule"));
+test("identity rule delete sends nothing for a list without it or a hosted profile that did not opt in", async () => {
+  for (const [profile, env] of [
+    ["createOnly", {}],
+    ["reader", { FALCON_AXI_HOSTED: "1" }],
+  ] as const) {
+    const result = await run(args(profile, "synthetic-rule"), env);
     assert.equal(result.code, 1, result.stdout);
     assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
   }
   assert.equal(wire.length, 0);
+  const open = await run(args("reader", "synthetic-rule"));
+  assert.equal(open.code, 0, open.stdout);
+  assert.ok(value(open.stdout).preview);
 });
 
 test("identity rule delete reports a missing scope from the upstream refusal", async () => {

@@ -8,7 +8,8 @@ npx -y @knowttl/falcon-axi identity traffic-exclusion remove <ip[,ip...]> [--exe
 Removes IPv4 or IPv6 addresses from the Identity Protection traffic inspection exclusion list.
 Pass at most 100 distinct addresses separated by commas, with no ranges, ports, or spaces.
 Default: local preview, no network request. The preview prints the exact confirm value.
-Requires a file profile with writes.allowWrites=true and "identity-traffic-exclusion-remove" in writes.operations, even to preview.
+Allowed unless the profile sets writes.allowWrites false or has a writes.operations list without "identity-traffic-exclusion-remove".
+With FALCON_AXI_HOSTED=1 it needs a file profile with writes.allowWrites true and "identity-traffic-exclusion-remove" in writes.operations, even to preview.
 Execution also needs --execute and the exact --confirm value; FALCON_AXI_READ_ONLY always forbids execution.
 Execution reads the list, sends one fixed removeFromTrafficInspectionExclusionList mutation, never replayed, then reads the list again.
 before and after show the requested addresses; PENDING_REMOVE means Falcon has not applied the removal yet.

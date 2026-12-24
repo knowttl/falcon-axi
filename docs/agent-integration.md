@@ -32,6 +32,7 @@ These are user-level paths under `HOME`, falling back to the OS home directory.
 The installer does not use the host-specific skill-discovery directory overrides for its targets.
 Setup never creates or edits `~/.codex/config.toml`.
 Codex 0.124 and later run hooks by default, so set `[features] hooks = true` there yourself only if you turned hooks off.
+On Codex 0.124.0 to 0.128.0 the setting is named `codex_hooks`.
 Hooks grant no API permissions; Falcon access still requires separately configured credentials and scopes.
 
 ## Install on-demand guidance

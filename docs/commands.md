@@ -1021,6 +1021,7 @@ The document is parsed and refused unless it contains exactly one operation and 
 A document with more than one operation is refused and is not sent.
 A subscription or a document that does not parse is not sent.
 A mutation changes tenant state: it is sent once, never replayed or paged, and FALCON_AXI_READ_ONLY=1 refuses it.
+Outside a hosted run, a profile with writes.allowWrites false, or with a writes.operations list that does not name identity-graphql, also refuses a mutation before it is sent.
 Variables are a separate JSON object and are never inserted into the document.
 Mutation variables must retain their numeric values when sent and must have unique member names in every object.
 --limit, --cursor, and --all apply only to queries and require exactly one top-level connection whose first and after arguments are variables and whose pageInfo selects hasNextPage and endCursor.
@@ -1110,7 +1111,8 @@ Read-only. Requires Identity Protection Policy Rules:read; no GraphQL permission
 falcon-axi identity rule create --body-file <file|-> [--execute --confirm '<confirm>']
 
 Default: local preview, no network request. The preview prints the exact confirm value.
-Requires a file profile with writes.allowWrites=true and "identity-rule-create" in writes.operations, even to preview.
+Allowed unless the profile sets writes.allowWrites false or has a writes.operations list without "identity-rule-create".
+With FALCON_AXI_HOSTED=1 it needs a file profile with writes.allowWrites true and "identity-rule-create" in writes.operations, even to preview.
 Execution also needs --execute and the exact --confirm value; FALCON_AXI_READ_ONLY always forbids execution.
 Sends one POST to /identity-protection/entities/policy-rules/v1, never replayed.
 A private redacted journal records the intent before sending and the outcome after; it is mandatory.
@@ -1135,7 +1137,8 @@ falcon-axi identity rule delete <id> [--execute --confirm '<confirm>']
 
 Use a rule identifier printed by identity rule list.
 Default: local preview, no network request. The preview prints the exact confirm value.
-Requires a file profile with writes.allowWrites=true and "identity-rule-delete" in writes.operations, even to preview.
+Allowed unless the profile sets writes.allowWrites false or has a writes.operations list without "identity-rule-delete".
+With FALCON_AXI_HOSTED=1 it needs a file profile with writes.allowWrites true and "identity-rule-delete" in writes.operations, even to preview.
 Execution also needs --execute and the exact --confirm value; FALCON_AXI_READ_ONLY always forbids execution.
 Sends one DELETE to /identity-protection/entities/policy-rules/v1 with the identifier as ids, never replayed.
 A private redacted journal records the intent before sending and the outcome after; it is mandatory.
@@ -1155,7 +1158,8 @@ falcon-axi identity traffic-exclusion remove <ip[,ip...]> [--execute --confirm '
 Removes IPv4 or IPv6 addresses from the Identity Protection traffic inspection exclusion list.
 Pass at most 100 distinct addresses separated by commas, with no ranges, ports, or spaces.
 Default: local preview, no network request. The preview prints the exact confirm value.
-Requires a file profile with writes.allowWrites=true and "identity-traffic-exclusion-remove" in writes.operations, even to preview.
+Allowed unless the profile sets writes.allowWrites false or has a writes.operations list without "identity-traffic-exclusion-remove".
+With FALCON_AXI_HOSTED=1 it needs a file profile with writes.allowWrites true and "identity-traffic-exclusion-remove" in writes.operations, even to preview.
 Execution also needs --execute and the exact --confirm value; FALCON_AXI_READ_ONLY always forbids execution.
 Execution reads the list, sends one fixed removeFromTrafficInspectionExclusionList mutation, never replayed, then reads the list again.
 before and after show the requested addresses; PENDING_REMOVE means Falcon has not applied the removal yet.
@@ -1778,7 +1782,8 @@ Examples:
 falcon-axi rtr run <device_id> --command '<complete command>' [--execute --confirm '<device_id>:<complete command>']
 
 Default: local preview, no network request. Requires one 32-hex device id.
-Execution requires profile rtr.enabled=true and exact host:command confirmation.
+Execution needs exact host:command confirmation and is refused when the profile sets rtr.enabled false.
+With FALCON_AXI_HOSTED=1 it needs a file profile with rtr.enabled true.
 FALCON_AXI_READ_ONLY always forbids execution; previews remain available.
 50-second execution budget; separate 10-second mandatory session deletion budget.
 Output caps: 64 KiB and 64 status requests; incomplete/truncated output is explicit.
@@ -1795,7 +1800,7 @@ Write commands change the host or its files, and the preview labels them effect:
   admin (Real time response (admin):write): cswindiag, falconscript, put, put-and-run, run
 Write commands were not run on a host by falcon-axi.
 Falcon decides from the API client's scopes and RTR role, and its refusal is passed on as SCOPE_DENIED.
-An unset rtr.commands allows every command above. A list narrows it.
+With no rtr setting every command above is allowed. rtr.enabled true without rtr.commands allows only the read commands. A list narrows it.
 help, clear and history exist only in the interactive console.
 Read commands refuse shell syntax. Write commands pass it to Falcon as data, for example runscript -Raw.
 get uploads the file to the Falcon cloud. falcon-axi does not download it.
@@ -1826,7 +1831,9 @@ Examples:
 falcon-axi raw write --method POST|PUT|PATCH|DELETE --path <api-path> [--query <key=value&...>] [--query-file <file|->] [--body-file <file|->]
 
 Sends one write to the selected profile's Falcon cloud and prints the status, content type and body as TOON.
-No profile opt-in, preview, confirmation or journal is needed; FALCON_AXI_READ_ONLY=1 refuses the request before it is sent.
+No preview, confirmation or journal is needed.
+writes.allowWrites false, a writes.operations list without "raw-write", or FALCON_AXI_READ_ONLY=1 refuses the request before it is sent.
+With FALCON_AXI_HOSTED=1 only FALCON_AXI_READ_ONLY=1 refuses it.
 One request, never replayed.
 Use --query-file for secret query values; --query rejects secret-named keys. The file or stdin (-) must contain a JSON object of strings or string arrays.
 The body is one JSON object or array of at most 1 MiB, from a file or stdin (-), without duplicate members at any depth. Query and body cannot both read stdin.

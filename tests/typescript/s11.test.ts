@@ -50,7 +50,7 @@ beforeEach(async () => {
         triage: {
           clientId: "synthetic-s01-client",
           clientSecret: { env: "ARTIUM_SECRET_0" },
-          rtr: { enabled: true },
+          rtr: {},
         },
       },
     }),
@@ -168,18 +168,21 @@ for (const [command, code, exit] of [
     assert.equal((decode(result.stdout) as { code: string }).code, code);
     assert.equal(wire.length, 0);
   });
-test("S11 absent execution opt-in names the profile setting", async () => {
+test("S11 absent execution opt-in in a hosted run names the profile setting", async () => {
   reset();
-  const result = await run([
-    "rtr",
-    "run",
-    host,
-    "--command",
-    "ps",
-    "--execute",
-    "--confirm",
-    `${host}:ps`,
-  ]);
+  const result = await run(
+    [
+      "rtr",
+      "run",
+      host,
+      "--command",
+      "ps",
+      "--execute",
+      "--confirm",
+      `${host}:ps`,
+    ],
+    { FALCON_AXI_HOSTED: "1" },
+  );
   assert.equal(result.code, 1, result.stdout);
   const value = decode(result.stdout) as { code: string; help: string[] };
   assert.equal(value.code, "READ_ONLY_VIOLATION");
@@ -305,10 +308,10 @@ test("S11 lost initialization response preserves the fake's uncertain created se
   assert.match(result.stdout, /never replay initialization/);
   assert.equal((await journal(env)).at(-1)!.cleanup, "unknown");
 });
-test("S11 READ_ONLY and absent opt-in refuse before OAuth", async () => {
+test("S11 READ_ONLY and absent opt-in in a hosted run refuse before OAuth", async () => {
   for (const extra of [
     { FALCON_AXI_READ_ONLY: "TrUe" },
-    { FALCON_AXI_PROFILE: undefined },
+    { FALCON_AXI_PROFILE: undefined, FALCON_AXI_HOSTED: "1" },
   ]) {
     reset();
     const result = await run(
@@ -754,6 +757,27 @@ test("S11 accumulated output redacts a token spanning chunks and an unfinished P
     await readFile(env.FALCON_AXI_WRITE_LOG!, "utf8"),
     /PRIVATE KEY|synthetic-private-material/,
   );
+});
+
+test("S11 retained output cap never cuts a redaction marker", async () => {
+  reset();
+  recordedResponse("RTR_InitSession", 201, {
+    resources: [{ session_id: "synthetic-session" }],
+  });
+  recordedResponse("RTR_ExecuteCommand", 201, {
+    resources: [{ cloud_request_id: "synthetic-request" }],
+  });
+  recordedResponse("RTR_CheckCommandStatus", 200, {
+    resources: [
+      { complete: true, stdout: `${"x".repeat(65529)} synthetic-s01-token` },
+    ],
+  });
+  recordedResponse("RTR_DeleteSession", 204, undefined);
+  const result = await run(args(), await state());
+  assert.equal(result.code, 0, JSON.stringify(result));
+  assert.match(result.stdout, /truncated: true/);
+  assert.doesNotMatch(result.stdout, /\[redac(?!ted\])/);
+  assert.doesNotMatch(result.stdout, /synthetic-s01-token/);
 });
 
 test("S11 size lookup request timeout aborts cat and uses independent cleanup", async () => {

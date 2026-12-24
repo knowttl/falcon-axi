@@ -703,7 +703,7 @@
   {
     "name": "help-identity-graphql",
     "definitionSha256": "a4b34b5019da6af2ac36fec6db04af586b6e8ee925eda89723d3054e40eca141",
-    "expectedSha256": "cab6ea5d4c09c548e5a9692fa2214e885c360eb97193871f141b0770a106bd24"
+    "expectedSha256": "459fa6e12775857a74f3ec98e89349bd4bcd916f1659a8662cd2b2c0191bab2c"
   },
   {
     "name": "help-identity-list",
@@ -927,8 +927,8 @@
   },
   {
     "name": "help-top",
-    "definitionSha256": "73c034928b05ae2a2a282314ca142869bd3f4346dd2111823e450aa4fe6d43d4",
-    "expectedSha256": "69af92a5bed931876d38291d5fa2c2e790f8de8f59b50e65e980e00c798dbcf3"
+    "definitionSha256": "de9aa479594fd3c00483f5ed906e7bb30c8c1da4617d3716035222bad350d135",
+    "expectedSha256": "786cfc5242ed4d5ba43280cf2f65a28886ea29c6ea38d8ca6e244f7edac8c04e"
   },
   {
     "name": "help-vuln-list",
@@ -1512,8 +1512,8 @@
   },
   {
     "name": "scopes",
-    "definitionSha256": "93ba8e1f147cdd2f91273e3dd6830538268a58fe59592fe8ed23840021e73cd0",
-    "expectedSha256": "b83c427c22dea8c4d77cf7e1a20ba4b724cea149e3591d406916bb458d7b6026"
+    "definitionSha256": "5370395070907e0dec483a68eed814cae273e7d75cbe4988ffa1e189e4a34663",
+    "expectedSha256": "4d1a641cd11889f2947cbfe7ae6d644466de0cfe5c75ce672f1d0db1b4347219"
   },
   {
     "name": "search-start-scope-denied",

@@ -171,9 +171,11 @@ export function responseFailure(
         { required_scopes: [...scopes] },
       );
     if (
-      ["rtr-responder-execute", "rtr-admin-execute"].includes(
-        operation(operationId).effect,
-      )
+      [
+        "rtr-read-only-execute",
+        "rtr-responder-execute",
+        "rtr-admin-execute",
+      ].includes(operation(operationId).effect)
     )
       throw new CliError(
         "SCOPE_DENIED",

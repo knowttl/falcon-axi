@@ -8,7 +8,7 @@ import {
 } from "./credentials.js";
 import { authenticate } from "./auth.js";
 import { resolveOrigin, REGIONS } from "./origin.js";
-import { render, Raw, registerMemberCid } from "./render.js";
+import { render, Raw, registerMemberCid, revealing } from "./render.js";
 import { commands, DESCRIPTION } from "./metadata.js";
 import { operation, RTR_COMMAND_SCOPES } from "./transport/operations.js";
 import { parse, filterOf } from "./parser.js";
@@ -147,7 +147,7 @@ export async function main(argv: string[], bin?: string): Promise<number> {
         ...(command.name === "home"
           ? [
               "",
-              "RTR execution requires profile opt-in, --execute, and exact host:command --confirm (N3). It",
+              "RTR execution requires --execute and exact host:command --confirm (N3), unless rtr.enabled is false. It",
               "requires Alerts:read, Hosts:read, Vulnerabilities:read, Vulnerabilities (Falcon Intelligence):read,",
               "NGSIEM:read, Identity Protection Entities:read, Identity Protection Timeline:read, and",
               "Identity Protection Assessment:read, plus four",
@@ -252,7 +252,7 @@ export async function main(argv: string[], bin?: string): Promise<number> {
         render(
           {
             posture: new Raw(
-              "registered commands are read-only except NGSIEM:write for search lifecycle and identity activity (N1), Identity Protection GraphQL:write for fixed reads and caller-written query or mutation documents (N2), guarded RTR execution (N3), and bounded MalQuery searches (N4); identity rule create and identity rule delete use Identity Protection Policy Rules:write behind the same write gate; identity traffic-exclusion remove sends one fixed Identity Protection GraphQL mutation behind that gate; raw writes (N5) and identity graphql mutations are sent without the write gate unless FALCON_AXI_READ_ONLY is set to 1 or true",
+              'registered commands are read-only except NGSIEM:write for search lifecycle and identity activity (N1), Identity Protection GraphQL:write for fixed reads and caller-written query or mutation documents (N2), guarded RTR execution (N3), and bounded MalQuery searches (N4); identity rule create and identity rule delete use Identity Protection Policy Rules:write behind the same write gate; identity traffic-exclusion remove sends one fixed Identity Protection GraphQL mutation behind that gate; raw writes (N5) and identity graphql mutations need no preview, and writes.allowWrites false, a writes.operations list without "raw-write" or "identity-graphql" respectively, or FALCON_AXI_READ_ONLY set to 1 or true refuses them, while with FALCON_AXI_HOSTED=1 only FALCON_AXI_READ_ONLY does',
             ),
             scopes: [...groups].map(([scope, names]) => ({
               scope,
@@ -409,82 +409,85 @@ export async function main(argv: string[], bin?: string): Promise<number> {
       );
       return 0;
     }
-    const domain = new Domain(
-      invocation,
-      credential,
-      session,
-      allowUnknown,
-      signal,
-    );
-    const result =
-      command.name.startsWith("search ") ||
-      ["host usb", "identity activity"].includes(command.name)
-        ? await search(domain)
-        : [
-              "identity list",
-              "identity show",
-              "identity timeline",
-              "identity assessment",
-              "identity graphql",
-            ].includes(command.name)
-          ? await identity(domain)
-          : command.name.startsWith("malquery ")
-            ? await malquery(domain)
-            : inspectionCommands.some((entry) => entry.name === command.name)
-              ? await inspection(domain, filter)
-              : [
-                    "account",
-                    "asset",
-                    "application",
-                    "login",
-                    "iot",
-                    "host-group",
-                    "sensor-usage",
-                  ].includes(command.name.split(" ")[0]!) ||
-                  command.name.startsWith("identity sensor ")
-                ? await inventory(domain, filter)
-                : [
-                      "vuln",
-                      "cve",
-                      "cloud-asset",
-                      "iom",
-                      "cloud-risk",
-                      "container",
-                      "image",
-                      "serverless",
-                      "shield",
-                    ].includes(command.name.split(" ")[0]!)
-                  ? await exposure(domain, filter)
-                  : await investigate(
-                      invocation,
-                      credential,
-                      session,
-                      filter,
-                      allowUnknown,
-                      signal,
-                    );
-    if (
-      session.rateLimit &&
-      session.remaining !== undefined &&
-      session.remaining < session.rateLimit * 0.1
-    ) {
-      const note = `${session.remaining} of ${session.rateLimit} requests remaining in this rate limit window`;
-      if (command.name.startsWith("file-change ")) result.help.push(note);
-      else if (result.value.count || command.name === "process tree")
-        result.value.rate_limit = new Raw(note);
-    }
-    if (command.name === "home") {
-      result.value = {
-        ...homeHead(),
-        tenant,
-        ...result.value,
-      };
-      result.help.push(
-        ...HOME_GUIDANCE,
-        ...(argv.length === 0 ? skillHint() : []),
+    const output = await revealing(credential, async () => {
+      const domain = new Domain(
+        invocation,
+        credential,
+        session,
+        allowUnknown,
+        signal,
       );
-    }
-    process.stdout.write(render(result.value, contextualHelp(result.help)));
+      const result =
+        command.name.startsWith("search ") ||
+        ["host usb", "identity activity"].includes(command.name)
+          ? await search(domain)
+          : [
+                "identity list",
+                "identity show",
+                "identity timeline",
+                "identity assessment",
+                "identity graphql",
+              ].includes(command.name)
+            ? await identity(domain)
+            : command.name.startsWith("malquery ")
+              ? await malquery(domain)
+              : inspectionCommands.some((entry) => entry.name === command.name)
+                ? await inspection(domain, filter)
+                : [
+                      "account",
+                      "asset",
+                      "application",
+                      "login",
+                      "iot",
+                      "host-group",
+                      "sensor-usage",
+                    ].includes(command.name.split(" ")[0]!) ||
+                    command.name.startsWith("identity sensor ")
+                  ? await inventory(domain, filter)
+                  : [
+                        "vuln",
+                        "cve",
+                        "cloud-asset",
+                        "iom",
+                        "cloud-risk",
+                        "container",
+                        "image",
+                        "serverless",
+                        "shield",
+                      ].includes(command.name.split(" ")[0]!)
+                    ? await exposure(domain, filter)
+                    : await investigate(
+                        invocation,
+                        credential,
+                        session,
+                        filter,
+                        allowUnknown,
+                        signal,
+                      );
+      if (
+        session.rateLimit &&
+        session.remaining !== undefined &&
+        session.remaining < session.rateLimit * 0.1
+      ) {
+        const note = `${session.remaining} of ${session.rateLimit} requests remaining in this rate limit window`;
+        if (command.name.startsWith("file-change ")) result.help.push(note);
+        else if (result.value.count || command.name === "process tree")
+          result.value.rate_limit = new Raw(note);
+      }
+      if (command.name === "home") {
+        result.value = {
+          ...homeHead(),
+          tenant,
+          ...result.value,
+        };
+        result.help.push(
+          ...HOME_GUIDANCE,
+          ...(argv.length === 0 ? skillHint() : []),
+        );
+      }
+      return render(result.value, contextualHelp(result.help));
+    });
+    process.stdout.write(output);
     return 0;
   } catch (error) {
     const safe =

@@ -7,7 +7,7 @@ import schema from "./axi-credential.schema.json" with { type: "json" };
 import { CliError, object } from "./core.js";
 import { registerSecret, registerMemberCid } from "./render.js";
 import { verifyWindowsFile } from "./windows-acl.js";
-import { rtrPolicy } from "./rtr-policy.js";
+import { hosted, rtrPolicy } from "./rtr-policy.js";
 import type { RtrPolicy } from "./rtr-policy.js";
 
 export interface Credential {
@@ -20,7 +20,10 @@ export interface Credential {
   path?: string;
   secretSource?: string;
   rtr?: RtrPolicy;
-  writes?: { allowWrites: boolean; operations: readonly string[] };
+  writes?: { allowWrites?: boolean; operations?: readonly string[] };
+  showSecrets?: boolean;
+  /** False in a hosted run without a showSecrets setting, which prints as release 1.4.0 did, without the notice. */
+  secretsNotice?: boolean;
 }
 const aliases: Readonly<Record<string, string>> = {
   FALCON_CLIENT_ID: "FALCON_AXI_CLIENT_ID",
@@ -65,6 +68,15 @@ export function configPath(flag?: string): string {
     process.env.FALCON_AXI_CONFIG ||
     join(directory("config"), "config.json")
   );
+}
+// An empty switch counts as unset.
+const envSwitch = (name: string): string | undefined =>
+  process.env[name] === "" ? undefined : process.env[name];
+function envBoolean(name: string): boolean {
+  const value = envSwitch(name) ?? "false";
+  if (!/^(true|false|1|0)$/i.test(value))
+    throw new CliError("CONFIG_INVALID", `${name} must be 1, true, 0 or false`);
+  return /^(true|1)$/i.test(value);
 }
 export function writeLogPath(): string {
   return (
@@ -272,6 +284,9 @@ export async function resolveCredential(
       clientSecret: env.FALCON_AXI_CLIENT_SECRET,
       channel: "environment",
       profile: "env",
+      showSecrets: envBoolean("FALCON_AXI_SHOW_SECRETS"),
+      secretsNotice:
+        envSwitch("FALCON_AXI_SHOW_SECRETS") !== undefined || !hosted(),
       secretSource: `env:${sourceAliases.get("FALCON_AXI_CLIENT_SECRET") ?? "FALCON_AXI_CLIENT_SECRET"}`,
       ...(env.FALCON_AXI_REGION ? { region: env.FALCON_AXI_REGION } : {}),
       ...(env.FALCON_AXI_MEMBER_CID
@@ -329,6 +344,8 @@ export async function resolveCredential(
             writes: settings.writes as NonNullable<Credential["writes"]>,
           }
         : {}),
+      showSecrets: settings.showSecrets === true,
+      secretsNotice: settings.showSecrets !== undefined || !hosted(),
       profile: name,
       secretSource:
         typeof ref.env === "string"

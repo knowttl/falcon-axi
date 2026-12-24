@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { before, after } from "node:test";
 import { createServer } from "node:https";
 import { connect } from "node:net";
+import type { Socket } from "node:net";
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import {
@@ -30,6 +31,9 @@ let ca: string;
 export let config: string;
 export let port: number;
 let socketPath: string | undefined;
+export function connectFake(): Socket {
+  return socketPath ? connect(socketPath) : connect(port, "127.0.0.1");
+}
 const sockets = new Set<Duplex>();
 export const wire: {
   method: string;
@@ -138,6 +142,12 @@ export let hosted:
       state?: string;
     }
   | undefined;
+// The *-artium suites model a hosted run. Artium sends FALCON_AXI_HOSTED=1 on
+// every start path, so their native runs send it too.
+let hostedMarker = false;
+export function markHostedRuns(): void {
+  hostedMarker = true;
+}
 export function hostedConnection(): NonNullable<typeof hosted> {
   assert.ok(hosted);
   return hosted;
@@ -440,6 +450,7 @@ export async function run(
       FALCON_AXI_CLIENT_SECRET: "synthetic-wrong-server-secret",
       S01_DELIVERY_PORT: String(port),
       ...(socketPath ? { S01_DELIVERY_SOCKET: socketPath } : {}),
+      ...(hostedMarker ? { FALCON_AXI_HOSTED: "1" } : {}),
       ...extra,
       ...hostedEnvironment,
       PATH: `${join(directory, "managed-bin")}:${dirname(executable)}:${hostedEnvironment.PATH ?? process.env.PATH ?? ""}`,

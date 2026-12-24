@@ -709,18 +709,24 @@ if (process.env.S01_ACTIVE_PATH !== "artium")
         assert.equal(wire.length, 0);
       });
 
-    test("S13 identity traffic-exclusion remove sends nothing for a profile that did not opt in", async () => {
-      for (const profile of ["reader", "ruleOnly"]) {
-        const result = await run(args(profile, ips));
+    test("S13 identity traffic-exclusion remove sends nothing for a list without it or a hosted profile that did not opt in", async () => {
+      for (const [profile, env] of [
+        ["ruleOnly", {}],
+        ["reader", { FALCON_AXI_HOSTED: "1" }],
+      ] as const) {
+        const result = await run(args(profile, ips), env);
         assert.equal(result.code, 1, result.stdout);
         assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
       }
       assert.equal(wire.length, 0);
+      const open = await run(args("reader", ips));
+      assert.equal(open.code, 0, open.stdout);
+      assert.ok(value(open.stdout).preview);
     });
 
     const callerMutation =
       'mutation { removeFromTrafficInspectionExclusionList(input: { ipList: ["192.0.2.10"] }) { __typename } }';
-    test("S13 identity graphql sends a caller-written traffic inspection exclusion mutation without the write gate", async () => {
+    test("S13 identity graphql sends a caller-written traffic inspection exclusion mutation for a profile with no writes setting", async () => {
       dynamicResponse("api_preempt_proxy_post_graphql", () => ({
         status: 200,
         body: {

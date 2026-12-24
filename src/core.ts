@@ -1,3 +1,30 @@
+// A write that Falcon itself answered 401 or 403 was refused before it changed anything.
+export const refusals = new WeakSet<Error>();
+/** Undefined unless the answer has Falcon's JSON shape, since a proxy page proves nothing about the write. clean hides and cuts. */
+export function refusedWrite(
+  code: string,
+  status: number,
+  body: unknown,
+  help: readonly string[],
+  details: Record<string, unknown>,
+  clean: (text: string) => string,
+): CliError | undefined {
+  if (!object(body) || !(Array.isArray(body.errors) || object(body.meta)))
+    return undefined;
+  const first = Array.isArray(body.errors) ? body.errors[0] : undefined;
+  const reason =
+    object(first) && typeof first.message === "string"
+      ? clean(first.message)
+      : undefined;
+  const error = new CliError(
+    code,
+    `Falcon refused the write with HTTP ${status} and nothing changed${reason ? `: ${reason}` : ""}`,
+    help,
+    details,
+  );
+  refusals.add(error);
+  return error;
+}
 export class CliError extends Error {
   constructor(
     readonly code: string,

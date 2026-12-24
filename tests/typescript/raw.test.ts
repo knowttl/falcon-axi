@@ -308,18 +308,30 @@ test("raw write preserves a valid UTF-8 replacement character", async () => {
   assert.deepEqual(value(result.stdout).body, { description: "a�b" });
 });
 
-for (const [profile, why] of [
-  ["reader", "no writes setting"],
-  ["off", "allowWrites false"],
-  ["other", "raw-write not listed"],
+for (const [profile, why, env] of [
+  ["reader", "no writes setting", {}],
+  ["ops", "raw-write listed", {}],
+  ["off", "allowWrites false in a hosted run", { FALCON_AXI_HOSTED: "1" }],
+  ["other", "raw-write not listed in a hosted run", { FALCON_AXI_HOSTED: "1" }],
 ] as const)
   test(`raw write sends for a profile with ${why}`, async () => {
     recordedResponse("PATCH /example/entities/things/v1", 200, {}, true);
-    const result = await run(writeArgs(profile));
+    const result = await run(writeArgs(profile), env);
     assert.equal(result.code, 0, result.stdout);
     assert.equal(value(result.stdout).status, 200);
     assert.equal(requests().length, 1);
     assert.equal(requests()[0]!.method, "PATCH");
+  });
+for (const [profile, why, hint] of [
+  ["off", "allowWrites false", /allowWrites is false/],
+  ["other", "raw-write not listed", /Add "raw-write"/],
+] as const)
+  test(`raw write refuses a profile with ${why} before any request`, async () => {
+    const result = await run(writeArgs(profile));
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(value(result.stdout).code, "READ_ONLY_VIOLATION");
+    assert.match(String(value(result.stdout).help), hint);
+    assert.equal(requests().length, 0);
   });
 
 test("raw write sends with an environment profile", async () => {
@@ -983,9 +995,36 @@ test("raw write preserves connection guidance after a dropped response", async (
 });
 
 for (const [status, code, correctiveHelp] of [
-  [302, "ORIGIN_NOT_ALLOWED"],
   [401, "AUTH_FAILED", /falcon-axi auth status/],
   [403, "SCOPE_DENIED", /Grant the scope CrowdStrike documents for this route/],
+] as const)
+  test(`raw write refused with HTTP ${status} says nothing changed, with the reason and no reconcile help`, async () => {
+    const file = await body();
+    recordedResponse(
+      "PATCH /example/entities/things/v1",
+      status,
+      {
+        errors: [{ code: status, message: "synthetic refusal reason" }],
+      },
+      true,
+    );
+    const result = await run(
+      writeArgs("ops", "--body-file", file),
+      await state(),
+    );
+    assert.equal(result.code, 1, result.stdout);
+    assert.equal(value(result.stdout).code, code);
+    assert.equal(
+      value(result.stdout).error,
+      `Falcon refused the write with HTTP ${status} and nothing changed: synthetic refusal reason`,
+    );
+    assert.doesNotMatch(result.stdout, /Reconcile the target/);
+    assert.match(result.stdout, correctiveHelp);
+    assert.equal(requests().length, 1);
+  });
+
+for (const [status, code, correctiveHelp] of [
+  [302, "ORIGIN_NOT_ALLOWED"],
   [429, "RATE_LIMITED"],
   [500, "UPSTREAM_ERROR", /Check the path, query and body/],
   [503, "UPSTREAM_UNAVAILABLE"],
