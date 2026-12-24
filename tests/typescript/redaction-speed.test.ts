@@ -377,6 +377,13 @@ test("the word right before the secret word decides whether a name holds a secre
     "client_secret",
     "resp.webhook_secret",
     "userPassword",
+    "prev_password",
+    "previous_api_key",
+    "previousClientSecret",
+    "sync_secret",
+    "expired_password",
+    "revoked_api_key",
+    "invalid_token",
   ])
     assert.equal(namesVendorSecret(name), true, name);
 });
@@ -414,9 +421,45 @@ test("vendor text hides switch and quoted forms but leaves /p: alone", () => {
       "Connect -Password [redacted] -Force",
     ],
     ["Connect -Token synthetic-ps", "Connect -Token [redacted]"],
+    ["Connect -Token:synthetic-ps -Force", "Connect -Token:[redacted] -Force"],
+    ["run --client_secret=synthetic now", "run --client_secret=[redacted] now"],
+    ["run -token=synthetic now", "run -token=[redacted] now"],
+    [
+      "run --authorization=Bearer synthetic now",
+      "run --authorization=[redacted] now",
+    ],
+    [
+      '{"url":"https://user:synthetic@host","email":"alice@example.com"}',
+      '{"url":"https://user:[redacted]@host","email":"alice@example.com"}',
+    ],
+    [
+      "url=https://user:syn@thetic@host;notify=ops@example.com",
+      "url=https://user:[redacted]@host;notify=ops@example.com",
+    ],
+    [
+      "https://user:syn,thetic'x@host/a, ops@example.com",
+      "https://user:[redacted]@host/a, ops@example.com",
+    ],
+    [
+      '{"url":"https://host:8080","email":"alice@example.com"}',
+      '{"url":"https://host:8080","email":"alice@example.com"}',
+    ],
     ["msbuild /p:Configuration=Release", "msbuild /p:Configuration=Release"],
   ] as const)
     assert.equal(redactAssignments(text), expected, text);
+});
+test("an own-named switch is hidden without a notice, also with showSecrets", () => {
+  const text = "run --client_secret=synthetic-switch -Token synthetic-ps";
+  const hidden = revealingNow({ secretsNotice: true }, () =>
+    render({ result: { text } }),
+  );
+  const shown = revealingNow({ showSecrets: true }, () =>
+    render({ result: { text } }),
+  );
+  for (const output of [hidden, shown]) {
+    assert.doesNotMatch(output, /synthetic-(?:switch|ps)/);
+    assert.doesNotMatch(output, /Falcon returned secret values/);
+  }
 });
 test("vendor text inside an error is hidden whatever showSecrets says, then cut without splitting a marker", () => {
   const text = revealingNow({ showSecrets: true }, () =>

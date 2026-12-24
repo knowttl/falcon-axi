@@ -229,6 +229,9 @@ const DESCRIBING_WORDS = new Set([
   "num",
   "max",
   "min",
+]);
+// These name a page cursor, but only before the word token: prev_password and sync_secret hold secrets.
+const CURSOR_WORDS = new Set([
   "last",
   "next",
   "page",
@@ -244,10 +247,6 @@ const DESCRIBING_WORDS = new Set([
   "before",
   "offset",
   "marker",
-  "invalid",
-  "expired",
-  "revoked",
-  "missing",
 ]);
 // A value such as expired or missing says what state a secret is in and holds none.
 const STATUS_VALUE =
@@ -263,7 +262,11 @@ export const namesVendorSecret = (name: string): boolean => {
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
   const match = SECRET_NAME.exec(words.join(""));
-  if (!match || DESCRIBING_WORDS.has(words[0]!)) return false;
+  if (!match) return false;
+  const describes = (word: string): boolean =>
+    DESCRIBING_WORDS.has(word) ||
+    (match[0] === "token" && CURSOR_WORDS.has(word));
+  if (describes(words[0]!)) return false;
   let index = 0;
   let offset = 0;
   while (offset + words[index]!.length <= match.index)
@@ -272,7 +275,7 @@ export const namesVendorSecret = (name: string): boolean => {
     match.index > offset
       ? words[index]!.slice(0, match.index - offset)
       : words[index - 1];
-  return before === undefined || !DESCRIBING_WORDS.has(before);
+  return before === undefined || !describes(before);
 };
 type Hide = false | "own" | "vendor";
 const keyKind = (name: string): Hide => {
@@ -385,11 +388,8 @@ function redactNamedValues(value: string): string {
   for (let match; (match = namedValue.exec(value)); ) {
     const name = match[2]!;
     // Without a dash, the assignment rule already hid the tool's own names.
-    if (
-      (secretKeys.has(name.toLowerCase()) && !match[1]) ||
-      keyKind(name) !== "vendor"
-    )
-      continue;
+    const kind = keyKind(name);
+    if (!kind || (secretKeys.has(name.toLowerCase()) && !match[1])) continue;
     valueAt.lastIndex = namedValue.lastIndex;
     const found = valueAt.exec(value);
     if (
@@ -397,14 +397,16 @@ function redactNamedValues(value: string): string {
       STATUS_VALUE.test(found[1]!.replace(/^(["'])(.*)\1$/s, "$2").trim())
     )
       continue;
-    hid("vendor", found[1]);
+    hid(kind, found[1]);
     output += `${value.slice(cursor, namedValue.lastIndex)}[redacted]`;
     cursor = namedValue.lastIndex = valueAt.lastIndex;
   }
   return output + value.slice(cursor);
 }
+// The password ends at the last @ before a quote, comma or bracket. Only without such an @ may it hold
+// one of those itself, and a port before one, as in "https://host:8080","a@b", is no password.
 const userinfo =
-  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/[^\s:@\/?#]*:)([^\s\/?#]+)@/gi;
+  /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/[^\s:@\/?#]*:)([^\s\/?#"',;)\]}<>]+(?=@)|(?!\d{0,5}["',;)\]}<>])[^\s\/?#@]+)@/gi;
 export function redactAssignments(value: string): string {
   const extended = !hostedLegacy() && !vendorSecrets?.show;
   const text = redactFoldedAuthorization(value)
@@ -432,18 +434,22 @@ export function redactAssignments(value: string): string {
         return `${authorization ?? key}${authSeparator ?? separator}[redacted]`;
       },
     );
+  if (hostedLegacy()) return text;
+  const named = redactNamedValues(text).replace(
+    switchValue,
+    (match, head: string, secret: string) => {
+      const kind = keyKind(head.slice(1).trim());
+      if (!kind || STATUS_VALUE.test(secret)) return match;
+      hid(kind, secret);
+      return `${head}[redacted]`;
+    },
+  );
   return extended
-    ? redactNamedValues(text)
-        .replace(userinfo, (_match, head: string, secret: string) => {
-          hid("vendor", secret);
-          return `${head}[redacted]@`;
-        })
-        .replace(switchValue, (_match, head: string, secret: string) => {
-          if (STATUS_VALUE.test(secret)) return _match;
-          hid("vendor", secret);
-          return `${head}[redacted]`;
-        })
-    : text;
+    ? named.replace(userinfo, (_match, head: string, secret: string) => {
+        hid("vendor", secret);
+        return `${head}[redacted]@`;
+      })
+    : named;
 }
 export function positionalSecretPairs(
   entries: readonly (readonly [string, unknown])[],
