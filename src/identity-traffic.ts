@@ -50,8 +50,11 @@ const hasTypename = (value: unknown): boolean =>
   typeof value.__typename === "string" &&
   value.__typename.length > 0;
 
+const emptyList = (value: unknown): boolean =>
+  Array.isArray(value) && value.length === 0;
 const acknowledged = (value: unknown): boolean =>
-  hasTypename(value) || (Array.isArray(value) && value.every(hasTypename));
+  hasTypename(value) ||
+  (Array.isArray(value) && value.length > 0 && value.every(hasTypename));
 
 export async function identityTrafficExclusionRemove(
   invocation: Invocation,
@@ -169,7 +172,8 @@ export async function identityTrafficExclusionRemove(
         object(body.data)
           ? body.data.removeFromTrafficInspectionExclusionList
           : undefined;
-      if (!acknowledged(acknowledgement))
+      // An empty list confirms nothing, so only the list read again below can confirm the removal.
+      if (!acknowledged(acknowledgement) && !emptyList(acknowledgement))
         throw new CliError(
           "UPSTREAM_ERROR",
           "Falcon rejected or returned an invalid traffic inspection exclusion removal response",
@@ -200,6 +204,23 @@ export async function identityTrafficExclusionRemove(
           ["SCOPE_DENIED", "RATE_LIMITED"].includes(error.code)
             ? error.help
             : [];
+        if (!acknowledged(acknowledgement))
+          throw new CliError(
+            "UPSTREAM_ERROR",
+            "Falcon did not confirm the traffic inspection exclusion removal",
+            [
+              ...help,
+              `The removal was answered with an empty list, and the exclusion list could not be re-read: ${error instanceof Error ? error.message : "unknown error"}`,
+              ...readHelp,
+              "Reconcile the exclusion list before retrying",
+              reread,
+            ],
+            {
+              before,
+              upstream_status: response.status,
+              ...(body === undefined ? {} : { upstream_body: body }),
+            },
+          );
         return {
           fields: { before },
           help: contextualHelp([

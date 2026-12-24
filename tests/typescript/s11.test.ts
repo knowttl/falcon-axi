@@ -671,20 +671,27 @@ test("S11 same-device uppercase contender refuses before OAuth while holder owns
   assert.match(contender!.stdout, /Another local RTR run/);
 });
 
-test("S11 offline deny survives controller subprocesses", () => {
-  for (const address of ["127.0.0.1", "::1"]) {
-    const result = spawnSync(
-      process.execPath,
-      [
-        fileURLToPath(new URL("./native-worker.js", import.meta.url)),
-        "network-deny",
-        address,
-      ],
-      { encoding: "utf8" },
-    );
-    assert.equal(result.status, 0, result.stderr);
-  }
-});
+const launcher = process.env.S11_DENY_LAUNCHER
+  ? false
+  : "needs the network-deny launcher that check-slice builds";
+test(
+  "S11 offline deny survives controller subprocesses",
+  { skip: launcher },
+  () => {
+    for (const address of ["127.0.0.1", "::1"]) {
+      const result = spawnSync(
+        process.execPath,
+        [
+          fileURLToPath(new URL("./native-worker.js", import.meta.url)),
+          "network-deny",
+          address,
+        ],
+        { encoding: "utf8" },
+      );
+      assert.equal(result.status, 0, result.stderr);
+    }
+  },
+);
 
 for (const value of ["true", "1", "TrUe", "false", "0", "yes"])
   test(`S11 READ_ONLY ${value} keeps preview local`, async () => {

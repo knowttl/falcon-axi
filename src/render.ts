@@ -554,6 +554,13 @@ function hide(value: string, hits: readonly Hit[]): string {
       vendorSecrets.hidden = true;
   });
 }
+// Every rule but those for the registered values needs one of these somewhere in the text.
+const RULE_SIGNS = /[:=[{]|eyJ|-----BEGIN|-(?:password|token)[ \t]/i;
+const nothingToHide = (value: string): boolean => {
+  if (RULE_SIGNS.test(value)) return false;
+  const { current, released } = ownRules();
+  return [...current, ...released].every((rule) => !rule(value).length);
+};
 export function redactAssignments(value: string): string {
   const memo: Memo = new Map();
   return hide(
@@ -877,6 +884,7 @@ function redactValue(
     return "[redacted]";
   }
   if (typeof value === "string") {
+    if (nothingToHide(value)) return value;
     if (isSerialized(value)) return hide(value, serialized(value).hits);
     const memo: Memo = new Map();
     return hide(

@@ -166,6 +166,22 @@ test("one rule never takes away what another rule needs", async () => {
   }
 });
 
+test("text without a separator still meets every rule that needs none", async () => {
+  const { redact, revealingNow } = await renderer("synthetic-own");
+  for (const [text, hidden] of [
+    ["set -Password\tZVALUE now", "set -Password\t[redacted] now"],
+    ["set -TOKEN ZVALUE now", "set -TOKEN [redacted] now"],
+    ["a EYJa.ZVALUE.b c", "a [redacted] c"],
+    ["a -----begin private key-----ZVALUE", "a [redacted]"],
+    ["a synthetic-own b", "a [redacted] b"],
+    ["a plain text", "a plain text"],
+  ] as const)
+    assert.equal(
+      revealingNow(off, () => redact(text)),
+      hidden,
+    );
+});
+
 test("a second pass over hidden text changes nothing, also when a secret is part of the marker", async () => {
   const { redact, revealingNow } = await renderer("red", "synthetic-long-own");
   for (const profile of [unset, off, on])
