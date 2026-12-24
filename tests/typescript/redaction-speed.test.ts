@@ -491,8 +491,24 @@ test("vendor text hides switch and quoted forms but leaves /p: alone", () => {
       String.raw`{"url":"https://user:[redacted]@host\\",a@b"}`,
     ],
     [
-      String.raw`{\"url\":\"https://user:synthetic@host\\\",a@b\"}`,
-      String.raw`{\"url\":\"https://user:[redacted]@host\\\",a@b\"}`,
+      String.raw`{\"url\":\"https://user:synthetic@host\\\\\",a@b\"}`,
+      String.raw`{\"url\":\"https://user:[redacted]@host\\\\\",a@b\"}`,
+    ],
+    [
+      String.raw`https://user:syn@thetic\,more@host`,
+      "https://user:[redacted]@host",
+    ],
+    [
+      String.raw`{"url":"https://user:syn@thetic\"more@host"}`,
+      '{"url":"https://user:[redacted]@host"}',
+    ],
+    [
+      "https://[2001:db8::1]name:synthetic@host",
+      "https://[2001:[redacted]@host",
+    ],
+    [
+      "https://[fe80::1%25eth0]:8080,alice@example.com",
+      "https://[fe80::1%25eth0]:8080,alice@example.com",
     ],
     [
       String.raw`foo\\"https://user:open","x":"a@b"`,

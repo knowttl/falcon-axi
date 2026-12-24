@@ -407,10 +407,10 @@ function redactNamedValues(value: string): string {
 }
 // The host may be an IPv6 address in brackets, which is not a user name.
 const urlPassword =
-  /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/(?!\[[\da-f.]*:[^\s\]@\/?#]*\])[^\s:@\/?#]*:/gi;
+  /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/(?!\[[\da-f.]*:[\da-f:.]*(?:%[\w.-]*)?\](?![\w-]))[^\s:@\/?#]*:/gi;
 const authorityRest = /[^\s\/?#]*/y;
 const port = /^\d{1,5}["',;)\]}<>]/;
-const hostThenText = /^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d{1,5})?\\*["',;)\]}<>]/i;
+const hostThenText = /^(?:[\w.-]+|\[[\da-f:.]+\])(?::\d{1,5})?["',;)\]}<>]/i;
 // The backslashes right before a quote say how deep in nested JSON text it stands: none or an escaped
 // backslash is depth 1, \" is depth 2, \\\" is depth 4. A string ends at its own quote of the same depth.
 function quoteDepth(value: string, quote: number): number {
